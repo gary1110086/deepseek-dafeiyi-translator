@@ -116,10 +116,17 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
             Assert.Equal("noto-serif", applied!.ReadingFontFamily);
             Assert.True(applied.HealPdfLineBreaks);
 
-            var remote = new ReleaseInfo("3.0.2", "", ReleaseChecker.ReleasesPage, "", "");
-            win.ApplyReleaseResult(ReleaseChecker.Evaluate("3.0.2", remote));
+            var remote = new ReleaseInfo("3.0.3", "", ReleaseChecker.ReleasesPage, "", "");
+            win.ApplyReleaseResult(ReleaseChecker.Evaluate("3.0.3", remote));
             win.ApplyReleaseResult(ReleaseChecker.Evaluate("2.2.0", remote));
-            win.ApplyReleaseResult(new ReleaseCheckResult(ReleaseCheckStatus.Error, "3.0.2", null, "offline", DateTime.Now));
+            win.ApplyReleaseResult(new ReleaseCheckResult(ReleaseCheckStatus.Error, "3.0.3", null, "offline", DateTime.Now));
+
+            // Dark-mode contrast invariant: Window Foreground must resolve to light Text.Primary under Ink theme
+            ThemeManager.Apply(Application.Current!, "ink");
+            var fg = Assert.IsType<System.Windows.Media.SolidColorBrush>(win.Foreground);
+            Assert.True(fg.Color.R > 200 && fg.Color.G > 200 && fg.Color.B > 200,
+                $"墨夜深色主题下窗口文字应继承浅色前景色，实际为 {fg.Color}");
+            ThemeManager.Apply(Application.Current!, "ocean");
         }
         finally
         {

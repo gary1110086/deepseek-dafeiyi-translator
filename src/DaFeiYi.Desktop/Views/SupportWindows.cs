@@ -32,6 +32,8 @@ internal static class DialogChrome
         window.ResizeMode = ResizeMode.NoResize;
         window.AllowsTransparency = true;
         window.Background = WpfBrushes.Transparent;
+        window.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "Text.Primary");
+        window.SetResourceReference(System.Windows.Controls.Control.FontFamilyProperty, "Font.Ui");
         var card = new Border { Margin = new Thickness(10), Padding = new Thickness(padding), CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1), Child = content };
         card.SetResourceReference(Border.BackgroundProperty, "Surface.Canvas");
         card.SetResourceReference(Border.BorderBrushProperty, "Border.Hairline");
