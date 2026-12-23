@@ -38,9 +38,9 @@ Run from the repository root on Windows with .NET Framework 4.8:
 - `tests/Integration/`: update, runtime, website bridge and process integration fixtures.
 - `tests/ManualLive/`: explicitly requested real-service checks; excluded from automatic verification.
 
-The CLI checks are compiled alongside the app because its existing test entry points reference them. This reorganization preserves those entry points. Test mode uses isolated fixtures; it does not load a user's normal settings or browser profile.
+Release builds (`.\build.ps1` / `.\scripts\package.ps1`) compile only `src/DaFeiYi/` into `轻译.exe` without `tests/` or `SendInput`-based UI test harnesses. Passing `-Test` or `-IncludeTests` defines `INCLUDE_TESTS` and compiles `tests/` into an isolated test binary; `package.ps1 -Test` runs tests in a temporary directory before packaging a clean release executable.
 
-命令行测试入口仍与程序一起编译。自动检查使用隔离数据及本地假服务；真实服务测试须明确调用。完整本机检查仍可运行 `verify.ps1`，UI 检查需要可交互 Windows 桌面。
+默认发布构建（`.\build.ps1` / `.\scripts\package.ps1`）仅编译 `src/DaFeiYi/`，不将 `tests/` 及测试输入桩打入发行版 `轻译.exe`。传入 `-Test` 或 `-IncludeTests` 时才编译 `tests/` 并进入隔离测试；`package.ps1 -Test` 会先在临时目录执行自检，再输出纯净发布包。完整本机检查仍可运行 `verify.ps1`，UI 检查需要可交互 Windows 桌面。
 
 ## Repair an existing installation / 修复现有安装
 

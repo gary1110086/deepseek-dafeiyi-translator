@@ -4,7 +4,12 @@ $taskRepoRoot=Split-Path -Parent $PSScriptRoot
 $taskPackage=if($OutputDirectory){[IO.Path]::GetFullPath($OutputDirectory)}else{Join-Path $taskRepoRoot 'outputs\package'}
 if((Test-Path -LiteralPath $taskPackage) -and (Get-ChildItem -LiteralPath $taskPackage -Force)) { throw 'Package output must be new or empty. Choose another OutputDirectory.' }
 $taskBuild=Join-Path $taskRepoRoot ('outputs\package-build\'+[Guid]::NewGuid().ToString('N'))
-& (Join-Path $PSScriptRoot 'build.ps1') -OutputDirectory $taskBuild -Test:$Test
+if($Test) {
+    $taskTestBuild=Join-Path $taskRepoRoot ('outputs\package-test\'+[Guid]::NewGuid().ToString('N'))
+    try { & (Join-Path $PSScriptRoot 'build.ps1') -OutputDirectory $taskTestBuild -Test }
+    finally { if(Test-Path -LiteralPath $taskTestBuild) { Remove-Item -LiteralPath $taskTestBuild -Recurse -Force -ErrorAction SilentlyContinue } }
+}
+& (Join-Path $PSScriptRoot 'build.ps1') -OutputDirectory $taskBuild
 New-Item -ItemType Directory -Force -Path $taskPackage | Out-Null
 foreach($taskFile in Get-ChildItem -LiteralPath $taskBuild -File) {
     if($taskFile.Extension -eq '.dll' -or $taskFile.Name -in @('轻译.exe','轻译.exe.config','update-install.ps1')) { Copy-Item -LiteralPath $taskFile.FullName -Destination (Join-Path $taskPackage $taskFile.Name) }

@@ -1,4 +1,4 @@
-﻿param([switch]$Test,[string]$OutputDirectory)
+﻿param([switch]$Test,[switch]$IncludeTests,[string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $taskRepoRoot = Split-Path -Parent $PSScriptRoot
 $taskFramework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
@@ -11,12 +11,17 @@ $taskReferences += '/reference:' + (Join-Path $env:WINDIR 'Microsoft.NET\assembl
 $taskReferences += @('Windows.Foundation','Windows.Media','Windows.Graphics','Windows.Globalization','Windows.Storage') | ForEach-Object { '/reference:' + (Join-Path $env:WINDIR ('System32\WinMetadata\' + $_ + '.winmd')) }
 $taskLibraries=Get-ChildItem -LiteralPath (Join-Path $taskRepoRoot 'Libraries') -Filter '*.dll'
 $taskReferences += $taskLibraries | ForEach-Object { '/reference:' + $_.FullName }
-$taskSources = @(Get-ChildItem -LiteralPath (Join-Path $taskRepoRoot 'src') -Filter '*.cs' -File -Recurse; Get-ChildItem -LiteralPath (Join-Path $taskRepoRoot 'tests') -Filter '*.cs' -File -Recurse) | Sort-Object FullName | Select-Object -ExpandProperty FullName
+$taskWithTests = $Test -or $IncludeTests
+$taskSources = @(Get-ChildItem -LiteralPath (Join-Path $taskRepoRoot 'src') -Filter '*.cs' -File -Recurse)
+if ($taskWithTests) { $taskSources += @(Get-ChildItem -LiteralPath (Join-Path $taskRepoRoot 'tests') -Filter '*.cs' -File -Recurse) }
+$taskSources = $taskSources | Sort-Object FullName | Select-Object -ExpandProperty FullName
+$taskDefines = @()
+if ($taskWithTests) { $taskDefines += '/define:INCLUDE_TESTS' }
 $taskExe = Join-Path $taskTarget '轻译.exe'
 $taskManifest = Join-Path $taskRepoRoot 'src\DaFeiYi\app.manifest'
 $taskIcon = Join-Path $taskRepoRoot 'src\DaFeiYi\app.ico'
 if (-not (Test-Path -LiteralPath $taskIcon)) { & (Join-Path $taskRepoRoot 'scripts\assets\make-icon.ps1') }
-& (Join-Path $taskFramework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32manifest:$taskManifest /win32icon:$taskIcon /out:$taskExe @taskReferences @taskSources
+& (Join-Path $taskFramework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32manifest:$taskManifest /win32icon:$taskIcon @taskDefines /out:$taskExe @taskReferences @taskSources
 if ($LASTEXITCODE -ne 0) { throw '编译失败' }
 Copy-Item -LiteralPath (Join-Path $taskRepoRoot 'src\DaFeiYi\app.config') -Destination ($taskExe + '.config') -Force
 Copy-Item -LiteralPath (Join-Path $taskRepoRoot 'scripts\install\update-install.ps1') -Destination (Join-Path $taskTarget 'update-install.ps1') -Force

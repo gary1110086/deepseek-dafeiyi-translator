@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $taskRepoRoot = Split-Path -Parent $PSScriptRoot
 $taskOutput=if($OutputDirectory){[System.IO.Path]::GetFullPath($OutputDirectory)}else{[System.IO.Path]::GetFullPath((Join-Path $taskRepoRoot '..\轻译'))}
-& (Join-Path $taskRepoRoot 'build.ps1') -Test -OutputDirectory $taskOutput
+& (Join-Path $taskRepoRoot 'build.ps1') -Test -IncludeTests -OutputDirectory $taskOutput
 $taskExe = Join-Path $taskOutput '轻译.exe'
 $taskReportRoot = Join-Path $taskOutput '验证报告'
 New-Item -ItemType Directory -Force -Path $taskReportRoot | Out-Null

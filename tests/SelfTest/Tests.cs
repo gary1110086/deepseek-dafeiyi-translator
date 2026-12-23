@@ -44,6 +44,46 @@ namespace LightTranslate {
                 string notice=(string)type.GetProperty("Notice").GetValue(result,null);
                 Assert(notice.Contains("Ctrl+Alt+D")&&notice.Contains("Ctrl+Alt+T")&&notice.Contains("Ctrl+Alt+Q"),"notice did not name both conflicts and final replacement");
             });
+            Check("auto bilingual translation switches Chinese to English and English to Chinese",delegate {
+                var s=new Settings { TargetLanguage="auto" };
+                string zhBody=ApiClient.BuildBody(s,"这是一个用于验证中译英的测试句子。","translate",null);
+                string enBody=ApiClient.BuildBody(s,"A crystal lattice is periodic.","translate",null);
+                string zhWeb=ServiceProfile.WebPrompt(s,"这是一段需要翻成英文的中文。","translate");
+                Assert(zhBody.Contains("Output language: English")&&zhWeb.Contains("Output language: English"),"auto mode did not translate Chinese into English");
+                Assert(!enBody.Contains("Output language: English"),"auto mode forced English for English source");
+                var cache=new SessionCache(); cache.Store(s,"中文测试","translate","Chinese test");
+                s.TargetLanguage="zh-CN"; CachedResult hit;
+                Assert(!cache.TryGet(s,"中文测试","translate",out hit),"auto and explicit zh-CN shared cache entry");
+            });
+            Check("polish mode preserves original language, applies style directives and persists in encrypted history",delegate {
+                var s=new Settings { TargetLanguage="en",PolishStyle="academic" };
+                string body=ApiClient.BuildBody(s,"这段话写得有点啰嗦，帮我改专业点。","polish",null);
+                string web=ServiceProfile.WebPrompt(s,"This draft is rough.","polish");
+                Assert(body.Contains("学术专业")&&!body.Contains("Output language: English"),"polish mode lost style or forced language switch");
+                Assert(web.Contains("学术专业")&&!web.Contains("Output language: English"),"website polish prompt lost style or forced language switch");
+                string tempPath=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".dat");
+                try {
+                    var cache=new SessionCache(tempPath); cache.Store(s,"草稿文本","polish","优化后的专业文本。");
+                    var reopened=new SessionCache(tempPath); CachedResult found;
+                    Assert(reopened.TryGet(s,"草稿文本","polish",out found)&&found.Mode=="polish"&&found.Answer=="优化后的专业文本。","polish history did not persist");
+                    s.PolishStyle="concise";
+                    Assert(!reopened.TryGet(s,"草稿文本","polish",out found),"different polish styles collided in cache");
+                } finally { if(File.Exists(tempPath)) File.Delete(tempPath); }
+            });
+            Check("custom hotkeys, polish style and mute notice persist and register cleanly",delegate {
+                var reg=HotkeyRegistration.RegisterCustom(delegate(int id,uint key) { return key!=0x51; },"Q","B","X");
+                Assert(reg.Ready&&reg.SelectionLabel=="Ctrl+Alt+T"&&reg.ClipboardLabel=="Ctrl+Alt+B"&&reg.OcrLabel=="Ctrl+Alt+X","custom hotkey fallback failed");
+                string tempPath=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
+                try {
+                    var s=new Settings { TargetLanguage="auto",PolishStyle="polite",SelectionKey="Q",ClipboardKey="B",OcrKey="X",MuteHotkeyNotice=true };
+                    s.Save(tempPath); var restored=Settings.Load(tempPath);
+                    Assert(restored.TargetLanguage=="auto"&&restored.PolishStyle=="polite"&&restored.SelectionKey=="Q"&&restored.ClipboardKey=="B"&&restored.OcrKey=="X"&&restored.MuteHotkeyNotice,"new settings did not round-trip");
+                } finally { if(File.Exists(tempPath)) File.Delete(tempPath); }
+            });
+            Check("cached UI brushes are frozen and reused",delegate {
+                var a=Ui.Brush("#8CD3DF"); var b=Ui.Brush("#8cd3df");
+                Assert(Object.ReferenceEquals(a,b)&&a.IsFrozen,"Ui.Brush did not return cached frozen brush");
+            });
             Check("all whale action atlases are packaged with original frame order and attribution",delegate {
                 string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Assets","Whale");
                 Assert(File.Exists(Path.Combine(folder,"manifest.json")),"whale assets not packaged");
