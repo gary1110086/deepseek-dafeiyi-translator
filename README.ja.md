@@ -4,14 +4,14 @@
 
 **論文精読・バイリンガル執筆・デスクトップのクジラ相棒を備えた Windows ネイティブ .NET 8 翻訳プラグイン**
 
-[![Release](https://img.shields.io/badge/Version-v3.0.0-157FA4?style=flat-square)](https://github.com/gary1110086/dafeiyi/releases/latest)
+[![Release](https://img.shields.io/badge/Version-v3.0.0-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square)](#使い始める)
 [![Runtime](https://img.shields.io/badge/.NET-8.0%20WPF-512BD4?style=flat-square)](#ソースからビルドテスト)
 [![License](https://img.shields.io/badge/License-MIT-1C8A68?style=flat-square)](LICENSE)
 
 [简体中文](README.md) · [English](README.en.md) · **日本語**
 
-[**Windows 版をダウンロード**](https://github.com/gary1110086/dafeiyi/releases/latest) · [**クイックスタート**](docs/getting-started.en.md) · [**アーキテクチャ**](docs/repository-layout.md) · [**問題を報告**](https://github.com/gary1110086/dafeiyi/issues/new/choose)
+[**Windows 版をダウンロード**](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest) · [**クイックスタート**](docs/getting-started.en.md) · [**アーキテクチャ**](docs/repository-layout.md) · [**問題を報告**](https://github.com/gary1110086/deepseek-dafeiyi-translator/issues/new/choose)
 
 </div>
 
@@ -41,7 +41,7 @@
 
 ## 🚀 使い始める
 
-1. [最新リリース](https://github.com/gary1110086/dafeiyi/releases/latest)から `DaFeiYi-Windows-x64-v3.0.0.zip` をダウンロードして展開します。
+1. [最新リリース](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)から `DaFeiYi-Windows-x64-v3.0.0.zip` をダウンロードして展開します。
 2. **安装到桌面.cmd**（自動起動も含める場合は **安装并开机启动.cmd**）を実行するか、**轻译.exe** を直接起動します。
 3. **設定 → 接続とモデル**で API キーを入力するか、アプリ内ウィンドウから DeepSeek Web アカウントにログインしてください。
 

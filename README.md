@@ -4,14 +4,14 @@
 
 **专为论文精读与双语协作打造的 Windows 原生 .NET 8 悬浮翻译、润色与桌面肥鱼插件**
 
-[![Release](https://img.shields.io/badge/Version-v3.0.0-157FA4?style=flat-square)](https://github.com/gary1110086/dafeiyi/releases/latest)
+[![Release](https://img.shields.io/badge/Version-v3.0.0-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square)](#开始使用)
 [![Runtime](https://img.shields.io/badge/.NET-8.0%20WPF-512BD4?style=flat-square)](#从源码构建与测试)
 [![License](https://img.shields.io/badge/License-MIT-1C8A68?style=flat-square)](LICENSE)
 
 **简体中文** · [English](README.en.md) · [日本語](README.ja.md)
 
-[**下载 Windows 版**](https://github.com/gary1110086/dafeiyi/releases/latest) · [**一分钟上手**](docs/getting-started.md) · [**仓库架构**](docs/repository-layout.md) · [**问题反馈**](https://github.com/gary1110086/dafeiyi/issues/new/choose)
+[**下载 Windows 版**](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest) · [**一分钟上手**](docs/getting-started.md) · [**仓库架构**](docs/repository-layout.md) · [**问题反馈**](https://github.com/gary1110086/deepseek-dafeiyi-translator/issues/new/choose)
 
 </div>
 
@@ -89,7 +89,7 @@
 
 ## 🚀 开始使用
 
-1. 前往 [Releases](https://github.com/gary1110086/dafeiyi/releases/latest) 下载 `DaFeiYi-Windows-x64-v3.0.0.zip` 并完整解压。
+1. 前往 [Releases](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest) 下载 `DaFeiYi-Windows-x64-v3.0.0.zip` 并完整解压。
 2. 双击 **`安装到桌面.cmd`**（需要开机自启则运行 **`安装并开机启动.cmd`**），也可直接运行 **`轻译.exe`**。
 3. 打开 **设置 → 连接与模型**，填写自己的 API Key 或使用应用内 DeepSeek 官网登录；想先零配置体验可点击左下角 **「体验划词示例」**。
 

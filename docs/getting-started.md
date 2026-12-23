@@ -4,7 +4,7 @@
 
 ## 1. 安装与首次配置
 
-1. 从 [最新版本](https://github.com/gary1110086/dafeiyi/releases/latest) 下载 `DaFeiYi-Windows-x64-v3.0.0.zip` 并完整解压。
+1. 从 [最新版本](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest) 下载 `DaFeiYi-Windows-x64-v3.0.0.zip` 并完整解压。
 2. 双击 **`安装到桌面.cmd`**（需要开机启动则运行 **`安装并开机启动.cmd`**）；覆盖升级无需卸载，本机配置、API Key、登录会话、历史、术语和阅读专题全部无损保留。
 3. 打开 **设置 → 连接与模型** 选择其一（所有设置修改即刻自动生效并加密保存）：
    - **DeepSeek / OpenAI 兼容 API**：填写 API Key 与模型，点「测试 API 连接」。
@@ -34,4 +34,4 @@
 | 快捷键被其他软件占用 | 大肥译会自动静默顺延至可用按键，设置页会实时显示当前生效的快捷键组合 |
 | 官网账号连接异常 | 确认登录是在应用内官网窗口完成；若失败可在官网窗口点「导出诊断」（不含密钥与原文） |
 
-更多反馈欢迎前往 [GitHub Issues](https://github.com/gary1110086/dafeiyi/issues/new/choose)。请勿上传个人 API Key、配置文件或未脱敏的隐私截图。
+更多反馈欢迎前往 [GitHub Issues](https://github.com/gary1110086/deepseek-dafeiyi-translator/issues/new/choose)。请勿上传个人 API Key、配置文件或未脱敏的隐私截图。

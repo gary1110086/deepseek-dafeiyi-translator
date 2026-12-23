@@ -4,14 +4,14 @@
 
 **A Native .NET 8 Windows Floating Translator, Academic Reader & Living Whale Companion**
 
-[![Release](https://img.shields.io/badge/Version-v3.0.0-157FA4?style=flat-square)](https://github.com/gary1110086/dafeiyi/releases/latest)
+[![Release](https://img.shields.io/badge/Version-v3.0.0-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square)](#quick-start)
 [![Runtime](https://img.shields.io/badge/.NET-8.0%20WPF-512BD4?style=flat-square)](#build--test-from-source)
 [![License](https://img.shields.io/badge/License-MIT-1C8A68?style=flat-square)](LICENSE)
 
 [简体中文](README.md) · **English** · [日本語](README.ja.md)
 
-[**Download for Windows**](https://github.com/gary1110086/dafeiyi/releases/latest) · [**Quick Start**](docs/getting-started.en.md) · [**Architecture**](docs/repository-layout.md) · [**Report an Issue**](https://github.com/gary1110086/dafeiyi/issues/new/choose)
+[**Download for Windows**](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest) · [**Quick Start**](docs/getting-started.en.md) · [**Architecture**](docs/repository-layout.md) · [**Report an Issue**](https://github.com/gary1110086/deepseek-dafeiyi-translator/issues/new/choose)
 
 </div>
 
@@ -83,7 +83,7 @@ Head pats, token snacks, drag-and-drop feeding, double-click quick compose, and 
 
 ## 🚀 Quick Start
 
-1. Download and extract `DaFeiYi-Windows-x64-v3.0.0.zip` from the [latest release](https://github.com/gary1110086/dafeiyi/releases/latest).
+1. Download and extract `DaFeiYi-Windows-x64-v3.0.0.zip` from the [latest release](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest).
 2. Run **`安装到桌面.cmd`** for a desktop shortcut (or **`安装并开机启动.cmd`** to start with Windows), or launch **`轻译.exe`** directly.
 3. Open **Settings → Connection & Models** to add your API key or sign in to DeepSeek inside the built-in window. Want to test locally first? Click **Try Selection Demo** in Settings.
 

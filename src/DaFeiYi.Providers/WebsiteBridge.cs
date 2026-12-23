@@ -287,8 +287,8 @@ public sealed record ReleaseCheckResult(
 
 public static class ReleaseChecker
 {
-    public const string LatestApi = "https://api.github.com/repositories/1209800414/releases/latest";
-    public const string ReleasesPage = "https://github.com/gary1110086/dafeiyi/releases/latest";
+    public const string LatestApi = "https://api.github.com/repositories/1404583974/releases/latest";
+    public const string ReleasesPage = "https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest";
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
     private static readonly object CacheLock = new();
