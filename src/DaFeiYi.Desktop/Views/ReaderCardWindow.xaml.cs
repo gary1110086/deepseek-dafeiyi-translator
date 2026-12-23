@@ -37,6 +37,8 @@ public partial class ReaderCardWindow : Window
     public event Action<WpfDataObject>? ImagesDropped;
     public event Func<bool>? PasteImageRequested;
     public event Func<bool>? EscapePreviewRequested;
+    public event Action<string>? ReplaceRequested;
+    public event Action? ToggleRawSourceRequested;
     public event Action? DismissRequested, SettingsRequested, RetryRequested, ScreenRequested, WebsiteRecoveryRequested, ClearHistoryRequested, FavoriteRequested, TermsRequested, JoinTextRequested, ReadingManagerRequested, ExitReadingRequested, AddImageFileRequested, AddImageClipboardRequested;
 
     private AppSettings _settings = new();
@@ -44,9 +46,10 @@ public partial class ReaderCardWindow : Window
     private List<CachedResult> _recent = [];
     private string _sourceText = "";
     private string _answerText = "";
+    private string _reasoningText = "";
     private string _currentMode = TranslateMode.Translate;
     private string _visualState = "idle";
-    private bool _pinned, _expanded, _customSize, _sourceOpen, _busy, _syncingAa, _peekHover;
+    private bool _pinned, _expanded, _customSize, _sourceOpen, _busy, _syncingAa, _peekHover, _diffMode, _canReplace, _reasoningExpanded = true, _reasoningManual;
     private SpeechReader? _speech;
     private ContextMenu? _speechMenu;
     private ReadingSession? _readingSession;
@@ -58,6 +61,10 @@ public partial class ReaderCardWindow : Window
     public string CurrentMode => _currentMode;
     public string SourceText => _sourceText;
     public string AnswerText => _answerText;
+    public string ReasoningContent => _reasoningText;
+    public bool ReasoningVisible => ReasoningCard.Visibility == Visibility.Visible;
+    public bool ReasoningExpanded => ReasoningScroll.Visibility == Visibility.Visible;
+    public bool DiffModeActive => _diffMode;
     public bool SpeechMenuOpen => _speechMenu is { IsOpen: true } || AaPopover.Visibility == Visibility.Visible;
     public string SelectedAnswerText => AnswerBox.Selection.Text.Trim();
 
@@ -109,6 +116,7 @@ public partial class ReaderCardWindow : Window
             UpdateModeVisuals();
             UpdatePinVisual();
             UpdateStatusDot();
+            UpdateActionButtons();
             ApplyArtworkDecoration();
             SyncAaPopover();
             RenderSource();
@@ -174,12 +182,99 @@ public partial class ReaderCardWindow : Window
 
     public void SetRecent(IReadOnlyList<CachedResult> items) => _recent = items.ToList();
 
-    public void SetSource(string? text)
+    public void SetSource(string? text, bool healedPdf = false)
     {
         SetImage(null);
         if (_sourceText != text) { _sourceOpen = false; SourceBlock.TextWrapping = TextWrapping.NoWrap; SourceScroll.MaxHeight = 20; SourceChevron.Text = "▾"; }
         _sourceText = text ?? "";
+        HealedBadge.Visibility = healedPdf ? Visibility.Visible : Visibility.Collapsed;
         RenderSource();
+    }
+
+    public void SetCanReplace(bool canReplace)
+    {
+        _canReplace = canReplace;
+        UpdateActionButtons();
+    }
+
+    public void ClearReasoning()
+    {
+        _reasoningText = "";
+        _reasoningManual = false;
+        _reasoningExpanded = true;
+        ReasoningText.Text = "";
+        ReasoningCard.Visibility = Visibility.Collapsed;
+        ReasoningScroll.Visibility = Visibility.Visible;
+        ReasoningChevron.Text = "▴";
+    }
+
+    public void AppendReasoning(string delta, double elapsedSec)
+    {
+        if (string.IsNullOrEmpty(delta)) return;
+        _reasoningText += delta;
+        ReasoningText.Text = _reasoningText;
+        ReasoningTitle.Text = $"深度思考中 · {elapsedSec:0.0}s";
+        if (ReasoningCard.Visibility != Visibility.Visible)
+        {
+            ReasoningCard.Visibility = Visibility.Visible;
+            if (!_reasoningManual) SetReasoningExpanded(true);
+        }
+        if (_reasoningExpanded) ReasoningScroll.ScrollToEnd();
+    }
+
+    public void CollapseReasoning(double elapsedSec)
+    {
+        if (ReasoningCard.Visibility != Visibility.Visible) return;
+        ReasoningTitle.Text = $"思考过程 · {elapsedSec:0.0}s（点击展开）";
+        if (!_reasoningManual) SetReasoningExpanded(false);
+    }
+
+    private void SetReasoningExpanded(bool expanded)
+    {
+        _reasoningExpanded = expanded;
+        ReasoningScroll.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        ReasoningChevron.Text = expanded ? "▴" : "▾";
+    }
+
+    public void EnterQuickCompose()
+    {
+        _diffMode = false;
+        _canReplace = false;
+        ClearReasoning();
+        SetReadingSession(null);
+        SetImage(null);
+        _sourceText = "";
+        HealedBadge.Visibility = Visibility.Collapsed;
+        TermCountBadge.Visibility = Visibility.Collapsed;
+        SourceBlock.Text = "速写 / 速译 · 在下方直接输入中英文内容";
+        SetAnswer("输入中文秒出地道英文，输入英文译成中文；顶部可随时切换「译 / 解 / 润」。");
+        FollowInput.Tag = "输入文字直接翻译、润色或提问…  Enter 发送";
+        FollowInput.Clear();
+        SetBusy(false, "速写模式 · Enter 发送");
+        Dispatcher.BeginInvoke(() => FollowInput.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    public void ToggleDiff()
+    {
+        if (_currentMode != TranslateMode.Polish || _busy || string.IsNullOrWhiteSpace(_answerText)) return;
+        _diffMode = !_diffMode;
+        UpdateActionButtons();
+        RenderAnswer(0);
+    }
+
+    private void UpdateActionButtons()
+    {
+        bool showDiff = _currentMode == TranslateMode.Polish && !_busy && !string.IsNullOrWhiteSpace(_sourceText) && !string.IsNullOrWhiteSpace(_answerText) && _readingSession is null;
+        if (!showDiff) _diffMode = false;
+        BtnDiff.Visibility = showDiff ? Visibility.Visible : Visibility.Collapsed;
+        BtnDiff.Background = _diffMode ? ThemeManager.Brush("Accent.Soft") : WpfBrushes.Transparent;
+        BtnDiff.Foreground = _diffMode ? ThemeManager.Brush("Accent.Primary") : ThemeManager.Brush("Text.Secondary");
+        BtnDiff.FontWeight = _diffMode ? FontWeights.SemiBold : FontWeights.Normal;
+
+        bool showReplace = _canReplace && !_busy && _readingSession is null && !string.IsNullOrWhiteSpace(_answerText);
+        BtnReplace.Visibility = showReplace ? Visibility.Visible : Visibility.Collapsed;
+        BtnReplace.Background = ThemeManager.Brush("Accent.Soft");
+        BtnReplace.Foreground = ThemeManager.Brush("Accent.Primary");
     }
 
     public void SetImage(ImagePayload? img)
@@ -192,13 +287,17 @@ public partial class ReaderCardWindow : Window
     public void SelectMode(string mode)
     {
         _currentMode = mode is TranslateMode.Explain or TranslateMode.Polish ? mode : TranslateMode.Translate;
+        if (_currentMode != TranslateMode.Polish) _diffMode = false;
         UpdateModeVisuals();
         UpdateContextPill();
+        UpdateActionButtons();
     }
 
     public void SetAnswer(string text)
     {
         _answerText = text ?? "";
+        if (_busy) _diffMode = false;
+        UpdateActionButtons();
         RenderAnswer(0);
         if (!_busy && _answerText.Length > 0) FitContentHeight();
     }
@@ -220,6 +319,7 @@ public partial class ReaderCardWindow : Window
         MetaStatusText.Text = status;
         _visualState = busy ? "busy" : status.Contains("未完成") || status.Contains("失败") ? "error" : "idle";
         UpdateStatusDot();
+        UpdateActionButtons();
         if (!busy) FitContentHeight();
     }
 
@@ -412,12 +512,26 @@ public partial class ReaderCardWindow : Window
 
     private void RenderAnswer(double scrollOffset)
     {
-        var doc = AcademicMarkdownRenderer.Render(_answerText, CardContentWidth, _settings);
-        AcademicMarkdownRenderer.DecorateTerms(doc, _termMatcher, e => TermClicked?.Invoke(e));
+        var doc = _diffMode && _currentMode == TranslateMode.Polish
+            ? AcademicMarkdownRenderer.RenderDiff(_sourceText, _answerText, _settings)
+            : AcademicMarkdownRenderer.Render(_answerText, CardContentWidth, _settings, OnFormulaClicked);
+        if (!_diffMode) AcademicMarkdownRenderer.DecorateTerms(doc, _termMatcher, e => TermClicked?.Invoke(e));
         AnswerBox.Document = doc;
         AnswerBox.UpdateLayout();
         if (scrollOffset == double.MaxValue) AnswerBox.ScrollToEnd();
         else AnswerBox.ScrollToVerticalOffset(scrollOffset);
+    }
+
+    private void OnFormulaClicked(string latex)
+    {
+        if (string.IsNullOrWhiteSpace(latex)) return;
+        try
+        {
+            WpfClipboard.SetText(latex);
+            MetaStatusText.Text = "已复制 LaTeX 公式";
+            SetVisualState("success");
+        }
+        catch { MetaStatusText.Text = "剪贴板忙，请重试"; }
     }
 
     private void FitContentHeight()
@@ -448,7 +562,15 @@ public partial class ReaderCardWindow : Window
             case Key.D1: ModeRequested?.Invoke(TranslateMode.Translate); e.Handled = true; break;
             case Key.D2: ModeRequested?.Invoke(TranslateMode.Explain); e.Handled = true; break;
             case Key.D3: ModeRequested?.Invoke(TranslateMode.Polish); e.Handled = true; break;
-            case Key.D: CycleTargetLanguage(); e.Handled = true; break;
+            case Key.D:
+                if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) ToggleDiff();
+                else CycleTargetLanguage();
+                e.Handled = true;
+                break;
+            case Key.Enter when _canReplace && !_busy && !string.IsNullOrWhiteSpace(_answerText) && string.IsNullOrWhiteSpace(FollowInput.Text):
+                ReplaceRequested?.Invoke(_answerText);
+                e.Handled = true;
+                break;
             case Key.P: _pinned = !_pinned; UpdatePinVisual(); e.Handled = true; break;
             case Key.E: ToggleExpanded(); e.Handled = true; break;
             case Key.R: RetryRequested?.Invoke(); e.Handled = true; break;
@@ -542,9 +664,15 @@ public partial class ReaderCardWindow : Window
     private void OnOpenReadingManager(object sender, RoutedEventArgs e) => ReadingManagerRequested?.Invoke();
     private void OnExitReadingMode(object sender, RoutedEventArgs e) => ExitReadingRequested?.Invoke();
 
+    private void OnDiffToggle(object sender, RoutedEventArgs e) => ToggleDiff();
+    private void OnReplaceClick(object sender, RoutedEventArgs e) { if (!_busy && !string.IsNullOrWhiteSpace(_answerText)) ReplaceRequested?.Invoke(_answerText); }
+    private void OnToggleReasoning(object sender, MouseButtonEventArgs e) { _reasoningManual = true; SetReasoningExpanded(!_reasoningExpanded); e.Handled = true; }
+    private void OnToggleRawSource(object sender, MouseButtonEventArgs e) { ToggleRawSourceRequested?.Invoke(); e.Handled = true; }
+
     private void OnToggleSource(object sender, MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is System.Windows.Documents.Run) return;
+        if (e.OriginalSource is System.Windows.Documents.Run || ThemeManager.IsInteractive(e.OriginalSource as DependencyObject, SourceCard)) return;
+        if (HealedBadge.IsMouseOver) return;
         _sourceOpen = !_sourceOpen;
         SourceBlock.TextWrapping = _sourceOpen ? TextWrapping.Wrap : TextWrapping.NoWrap;
         SourceScroll.MaxHeight = _sourceOpen ? 120 : 20;

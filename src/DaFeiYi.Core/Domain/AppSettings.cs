@@ -4,9 +4,10 @@ namespace DaFeiYi.Core;
 
 public static class AppMeta
 {
-    public const string Version = "2.2.0";
+    public const string Version = "3.0.0";
+    public const string ShortVersion = "3.0";
     public const string ProductName = "大肥译";
-    public const string BuildTag = "dafeiyi-v2.2";
+    public const string BuildTag = "dafeiyi-v3.0";
 }
 
 public sealed record FontPreset(string Id, string Label, string ShortLabel, string FontStack, bool IsSerif);
@@ -179,6 +180,7 @@ public sealed class AppSettings
     public int ReadingFontSize { get; set; } = 15;
     public double ReadingLineSpacing { get; set; } = 1.72;
     public bool UseTermPreferences { get; set; } = true;
+    public bool HealPdfLineBreaks { get; set; } = true;
 
     // Speech
     public string SpeechVoice { get; set; } = "";

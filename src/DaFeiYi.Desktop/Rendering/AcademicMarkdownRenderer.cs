@@ -91,7 +91,7 @@ public static class AcademicMarkdownRenderer
         return b.Build();
     }
 
-    public static FlowDocument Render(string? raw, double width, AppSettings settings)
+    public static FlowDocument Render(string? raw, double width, AppSettings settings, Action<string>? onFormulaClick = null)
     {
         var fg = ThemeManager.Brush("Text.Primary");
         double fontSize = Math.Clamp(settings.ReadingFontSize, 12, 24);
@@ -106,13 +106,105 @@ public static class AcademicMarkdownRenderer
         };
         try
         {
-            AddBlocks(doc.Blocks, Markdown.Parse(raw ?? "", Pipeline), Math.Max(200, width), fontSize, lineHeight);
+            AddBlocks(doc.Blocks, Markdown.Parse(raw ?? "", Pipeline), Math.Max(200, width), fontSize, lineHeight, onFormulaClick);
+            if (doc.Blocks.LastBlock is { } last) last.Margin = new Thickness(last.Margin.Left, last.Margin.Top, last.Margin.Right, 0);
         }
         catch
         {
             doc.Blocks.Clear();
             doc.Blocks.Add(new Paragraph(new Run(raw ?? "")) { Margin = new Thickness(0) });
         }
+        return doc;
+    }
+
+    public static FlowDocument RenderDiff(string? original, string? revised, AppSettings settings)
+    {
+        var fg = ThemeManager.Brush("Text.Primary");
+        double fontSize = Math.Clamp(settings.ReadingFontSize, 12, 24);
+        double lineHeight = fontSize * Math.Clamp(settings.ReadingLineSpacing, 1.4, 2.0);
+        var doc = new FlowDocument
+        {
+            PagePadding = new Thickness(0),
+            FontSize = fontSize,
+            FontFamily = ResolveReadingFont(settings),
+            Foreground = fg,
+            LineHeight = lineHeight
+        };
+
+        var summary = InlineDiffEngine.Compare(original, revised);
+        var banner = new Paragraph
+        {
+            FontFamily = SansFont,
+            FontSize = 11,
+            LineHeight = 16,
+            Foreground = ThemeManager.Brush("Text.Secondary"),
+            Background = ThemeManager.Brush("Surface.Subtle"),
+            BorderBrush = ThemeManager.Brush("Border.Hairline"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(9, 5, 9, 5),
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        if (summary.HasChanges)
+        {
+            banner.Inlines.Add(new Run("逐词对照 · ") { FontWeight = FontWeights.SemiBold, Foreground = ThemeManager.Brush("Accent.Primary") });
+            banner.Inlines.Add(new Run($"删改 {summary.Deletions} 处") { Foreground = ThemeManager.Brush("Diff.DeleteFg") });
+            banner.Inlines.Add(new Run("  /  "));
+            banner.Inlines.Add(new Run($"优化 {summary.Insertions} 处") { Foreground = ThemeManager.Brush("Diff.InsertFg"), FontWeight = FontWeights.SemiBold });
+        }
+        else
+        {
+            banner.Inlines.Add(new Run("逐词对照 · 原文与润色结果一致") { FontWeight = FontWeights.SemiBold, Foreground = ThemeManager.Brush("Accent.Primary") });
+        }
+        doc.Blocks.Add(banner);
+
+        var delBg = ThemeManager.Brush("Diff.DeleteBg");
+        var delFg = ThemeManager.Brush("Diff.DeleteFg");
+        var insBg = ThemeManager.Brush("Diff.InsertBg");
+        var insFg = ThemeManager.Brush("Diff.InsertFg");
+
+        var p = Para(fontSize, lineHeight);
+        for (int idx = 0; idx < summary.Segments.Count; idx++)
+        {
+            var seg = summary.Segments[idx];
+            // Add subtle breathing gap when a visual Delete is directly followed by an Insert
+            if (idx > 0 && seg.Op == DiffOp.Insert && summary.Segments[idx - 1].Op == DiffOp.Delete
+                && !string.IsNullOrWhiteSpace(summary.Segments[idx - 1].Text)
+                && !string.IsNullOrWhiteSpace(seg.Text)
+                && p.Inlines.Count > 0)
+            {
+                p.Inlines.Add(new Run(" ") { FontSize = Math.Max(7, fontSize * 0.45) });
+            }
+
+            string[] pieces = seg.Text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            for (int i = 0; i < pieces.Length; i++)
+            {
+                if (pieces[i].Length > 0)
+                {
+                    var run = new Run(pieces[i]);
+                    if (seg.Op == DiffOp.Delete)
+                    {
+                        if (string.IsNullOrWhiteSpace(pieces[i])) continue;
+                        run.Background = delBg;
+                        run.Foreground = delFg;
+                        run.TextDecorations = TextDecorations.Strikethrough;
+                    }
+                    else if (seg.Op == DiffOp.Insert)
+                    {
+                        run.Background = insBg;
+                        run.Foreground = insFg;
+                        run.FontWeight = FontWeights.Medium;
+                    }
+                    p.Inlines.Add(run);
+                }
+                if (i < pieces.Length - 1)
+                {
+                    doc.Blocks.Add(p);
+                    p = Para(fontSize, lineHeight);
+                }
+            }
+        }
+        if (p.Inlines.Count > 0 || doc.Blocks.Count == 1) doc.Blocks.Add(p);
+        if (doc.Blocks.LastBlock is { } lastBlk) lastBlk.Margin = new Thickness(lastBlk.Margin.Left, lastBlk.Margin.Top, lastBlk.Margin.Right, 0);
         return doc;
     }
 
@@ -197,17 +289,17 @@ public static class AcademicMarkdownRenderer
     private static Paragraph Para(double fontSize, double lineHeight) =>
         new() { Margin = new Thickness(0, 0, 0, 10), FontSize = fontSize, LineHeight = lineHeight };
 
-    private static void AddBlocks(BlockCollection target, M.ContainerBlock blocks, double width, double fontSize, double lineHeight)
+    private static void AddBlocks(BlockCollection target, M.ContainerBlock blocks, double width, double fontSize, double lineHeight, Action<string>? onFormulaClick)
     {
         foreach (var block in blocks)
         {
-            if (block is MM.MathBlock math) { AddDisplayMath(target, math.Lines.ToString(), width, fontSize); continue; }
-            if (block is MT.Table table) { AddTable(target, table, width, fontSize); continue; }
+            if (block is MM.MathBlock math) { AddDisplayMath(target, math.Lines.ToString(), width, fontSize, onFormulaClick); continue; }
+            if (block is MT.Table table) { AddTable(target, table, width, fontSize, onFormulaClick); continue; }
             if (block is M.ListBlock list)
             {
                 if (!int.TryParse(list.OrderedStart, out int start) || start < 1) start = 1;
                 var view = new List { MarkerStyle = list.IsOrdered ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc, StartIndex = start, Margin = new Thickness(0, 2, 0, 10), Padding = new Thickness(20, 0, 0, 0) };
-                foreach (var child in list) { var item = new ListItem(); AddBlocks(item.Blocks, (M.ContainerBlock)child, width - 22, fontSize, lineHeight); view.ListItems.Add(item); }
+                foreach (var child in list) { var item = new ListItem(); AddBlocks(item.Blocks, (M.ContainerBlock)child, width - 22, fontSize, lineHeight, onFormulaClick); view.ListItems.Add(item); }
                 target.Add(view);
                 continue;
             }
@@ -221,7 +313,7 @@ public static class AcademicMarkdownRenderer
                     Margin = new Thickness(0, 2, 0, 11),
                     Background = ThemeManager.Brush("Surface.Subtle")
                 };
-                AddBlocks(sec.Blocks, quote, width - 26, fontSize, lineHeight);
+                AddBlocks(sec.Blocks, quote, width - 26, fontSize, lineHeight, onFormulaClick);
                 target.Add(sec);
                 continue;
             }
@@ -258,10 +350,10 @@ public static class AcademicMarkdownRenderer
                     if (inline is MM.MathInline disp && disp.DelimiterCount == 2)
                     {
                         if (p.Inlines.Count > 0) target.Add(p);
-                        AddDisplayMath(target, disp.Content.ToString(), width, fontSize, disp.Delimiter == '\\' ? @"\[" : "$$", disp.Delimiter == '\\' ? @"\]" : "$$");
+                        AddDisplayMath(target, disp.Content.ToString(), width, fontSize, onFormulaClick, disp.Delimiter == '\\' ? @"\[" : "$$", disp.Delimiter == '\\' ? @"\]" : "$$");
                         p = Para(fontSize, lineHeight);
                     }
-                    else AddInlines(p.Inlines, leaf.Inline, width, fontSize, inline);
+                    else AddInlines(p.Inlines, leaf.Inline, width, fontSize, onFormulaClick, inline);
                 }
                 if (p.Inlines.Count > 0) target.Add(p);
                 continue;
@@ -271,11 +363,11 @@ public static class AcademicMarkdownRenderer
                 target.Add(new Paragraph { BorderBrush = ThemeManager.Brush("Border.Hairline"), BorderThickness = new Thickness(0, 0, 0, 1), Margin = new Thickness(0, 6, 0, 11), FontSize = 1, LineHeight = 1 });
                 continue;
             }
-            if (block is M.ContainerBlock container) AddBlocks(target, container, width, fontSize, lineHeight);
+            if (block is M.ContainerBlock container) AddBlocks(target, container, width, fontSize, lineHeight, onFormulaClick);
         }
     }
 
-    private static void AddTable(BlockCollection target, MT.Table source, double width, double fontSize)
+    private static void AddTable(BlockCollection target, MT.Table source, double width, double fontSize, Action<string>? onFormulaClick)
     {
         double tblSize = Math.Max(11.5, fontSize - 1.5);
         var table = new Table { CellSpacing = 0, Margin = new Thickness(0, 4, 0, 12), FontFamily = SansFont, FontSize = tblSize, LineHeight = tblSize * 1.55 };
@@ -292,7 +384,7 @@ public static class AcademicMarkdownRenderer
             foreach (MT.TableCell cell in row)
             {
                 var view = new TableCell { BorderBrush = borderBrush, BorderThickness = new Thickness(0, 0, 1, 1), Padding = new Thickness(8, 6, 8, 6), ColumnSpan = cell.ColumnSpan, RowSpan = cell.RowSpan };
-                AddBlocks(view.Blocks, cell, Math.Max(60, (width / Math.Max(1, count)) - 16), tblSize, tblSize * 1.5);
+                AddBlocks(view.Blocks, cell, Math.Max(60, (width / Math.Max(1, count)) - 16), tblSize, tblSize * 1.5, onFormulaClick);
                 foreach (var item in view.Blocks) item.Margin = new Thickness(0);
                 int idx = cell.ColumnIndex;
                 if (idx >= 0 && idx < count && source.ColumnDefinitions[idx].Alignment is { } align)
@@ -305,11 +397,11 @@ public static class AcademicMarkdownRenderer
         target.Add(table);
     }
 
-    private static void AddInlines(InlineCollection target, MI.ContainerInline container, double width, double fontSize, MI.Inline? only = null)
+    private static void AddInlines(InlineCollection target, MI.ContainerInline container, double width, double fontSize, Action<string>? onFormulaClick, MI.Inline? only = null)
     {
         for (var inline = only ?? container.FirstChild; inline is not null; inline = only is null ? inline.NextSibling : null)
         {
-            if (inline is MM.MathInline math) { AddInlineMath(target, math.Content.ToString(), width, fontSize, math.Delimiter == '\\' ? @"\(" : "$", math.Delimiter == '\\' ? @"\)" : "$"); continue; }
+            if (inline is MM.MathInline math) { AddInlineMath(target, math.Content.ToString(), width, fontSize, onFormulaClick, math.Delimiter == '\\' ? @"\(" : "$", math.Delimiter == '\\' ? @"\)" : "$"); continue; }
             if (inline is MI.LiteralInline lit) { target.Add(new Run(lit.Content.ToString())); continue; }
             if (inline is MI.CodeInline code) { target.Add(new Run(" " + code.Content + " ") { FontFamily = MonoFont, FontSize = Math.Max(11, fontSize - 1.5), Background = ThemeManager.Brush("Surface.Subtle") }); continue; }
             if (inline is MI.EmphasisInline emp)
@@ -318,7 +410,7 @@ public static class AcademicMarkdownRenderer
                 if (emp.DelimiterChar == '~') span.TextDecorations = TextDecorations.Strikethrough;
                 else if (emp.DelimiterCount >= 2) span.FontWeight = FontWeights.SemiBold;
                 else span.FontStyle = FontStyles.Italic;
-                AddInlines(span.Inlines, emp, width, fontSize);
+                AddInlines(span.Inlines, emp, width, fontSize, onFormulaClick);
                 target.Add(span);
                 continue;
             }
@@ -328,15 +420,15 @@ public static class AcademicMarkdownRenderer
                 if (!link.IsImage && Uri.TryCreate(link.Url, UriKind.Absolute, out Uri? uri) && uri.Scheme is "https" or "http")
                 {
                     var hyper = new Hyperlink { NavigateUri = uri, Foreground = ThemeManager.Brush("Accent.Link"), ToolTip = link.Url };
-                    AddInlines(hyper.Inlines, link, width, fontSize);
+                    AddInlines(hyper.Inlines, link, width, fontSize, onFormulaClick);
                     hyper.RequestNavigate += (_, e) => { e.Handled = true; try { Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); } catch { } };
                     target.Add(hyper);
                 }
-                else { if (link.IsImage) target.Add(new Run("图片：")); AddInlines(target, link, width, fontSize); }
+                else { if (link.IsImage) target.Add(new Run("图片：")); AddInlines(target, link, width, fontSize, onFormulaClick); }
                 continue;
             }
             if (inline is MI.AutolinkInline auto) { target.Add(new Run(auto.Url)); continue; }
-            if (inline is MI.ContainerInline nested) AddInlines(target, nested, width, fontSize);
+            if (inline is MI.ContainerInline nested) AddInlines(target, nested, width, fontSize, onFormulaClick);
         }
     }
 
@@ -451,27 +543,62 @@ public static class AcademicMarkdownRenderer
         return group;
     }
 
-    private static WpfImage MakeMathImage(string latex, bool display, double width, double fontSize)
+    private static WpfImage MakeMathImage(string latex, bool display, double width, double fontSize, Action<string>? onFormulaClick)
     {
         var src = RenderFormula(latex, display, fontSize);
-        var img = new WpfImage { Source = src, Tag = "latex", Stretch = Stretch.Uniform, Width = src.Width, Height = src.Height, ToolTip = latex, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 2, 0) };
+        string trimmed = latex.Trim();
+        var img = new WpfImage
+        {
+            Source = src,
+            Tag = "latex",
+            Stretch = Stretch.Uniform,
+            Width = src.Width,
+            Height = src.Height,
+            ToolTip = onFormulaClick is not null ? $"单击复制 LaTeX 源码\n{trimmed}" : trimmed,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 2, 0)
+        };
+        if (onFormulaClick is not null)
+        {
+            img.Cursor = System.Windows.Input.Cursors.Hand;
+            string payload = display ? $"$$\n{trimmed}\n$$" : $"${trimmed}$";
+            img.MouseLeftButtonUp += (_, e) => { e.Handled = true; onFormulaClick(payload); };
+        }
         if (!display && src.Width > width) { img.Width = width; img.Height = src.Height * width / src.Width; }
         System.Windows.Automation.AutomationProperties.SetName(img, latex);
         return img;
     }
 
-    private static void AddInlineMath(InlineCollection target, string latex, double width, double fontSize, string open, string close)
+    private static void AddInlineMath(InlineCollection target, string latex, double width, double fontSize, Action<string>? onFormulaClick, string open, string close)
     {
-        try { target.Add(new InlineUIContainer(MakeMathImage(latex, false, width, fontSize)) { BaselineAlignment = BaselineAlignment.Center }); }
+        try { target.Add(new InlineUIContainer(MakeMathImage(latex, false, width, fontSize, onFormulaClick)) { BaselineAlignment = BaselineAlignment.Center }); }
         catch { target.Add(new Run(open + latex + close) { FontFamily = MonoFont, ToolTip = "公式保留原文" }); }
     }
 
-    private static void AddDisplayMath(BlockCollection target, string latex, double width, double fontSize, string open = "$$", string close = "$$")
+    private static void AddDisplayMath(BlockCollection target, string latex, double width, double fontSize, Action<string>? onFormulaClick, string open = "$$", string close = "$$")
     {
         try
         {
-            var scroll = new ScrollViewer { Content = MakeMathImage(latex, true, width - 24, fontSize), HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = HorizontalAlignment.Center };
-            var card = new Border { Background = ThemeManager.Brush("Surface.Subtle"), BorderBrush = ThemeManager.Brush("Border.Hairline"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 4, 0, 12), Child = scroll, MaxWidth = width };
+            string trimmed = latex.Trim();
+            var scroll = new ScrollViewer { Content = MakeMathImage(latex, true, width - 24, fontSize, onFormulaClick), HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = HorizontalAlignment.Center };
+            var card = new Border
+            {
+                Background = ThemeManager.Brush("Surface.Subtle"),
+                BorderBrush = ThemeManager.Brush("Border.Hairline"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12, 10, 12, 10),
+                Margin = new Thickness(0, 4, 0, 12),
+                Child = scroll,
+                MaxWidth = width,
+                ToolTip = onFormulaClick is not null ? $"单击复制 LaTeX 公式\n{trimmed}" : trimmed
+            };
+            if (onFormulaClick is not null)
+            {
+                card.Cursor = System.Windows.Input.Cursors.Hand;
+                string payload = $"$$\n{trimmed}\n$$";
+                card.MouseLeftButtonUp += (_, e) => { e.Handled = true; onFormulaClick(payload); };
+            }
             target.Add(new BlockUIContainer(card));
         }
         catch

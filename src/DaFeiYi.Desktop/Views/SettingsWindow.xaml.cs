@@ -65,7 +65,9 @@ public partial class SettingsWindow : Window
         UpdateTypographyPreview();
         UpdateServicePanels();
 
+        TxtHeroBadge.Text = "v" + AppMeta.ShortVersion;
         TxtCurrentVer.Text = "v" + AppMeta.Version;
+        RailUpdateSub.Text = "当前 v" + AppMeta.Version;
         if (ReleaseChecker.CachedResult is { } cached) ApplyReleaseResult(cached);
         else if (!_current.AutoCheckUpdates) ShowUpdateIdle();
         Loaded += (_, _) => { if (_current.AutoCheckUpdates) _ = CheckForUpdatesAsync(false); };
@@ -98,6 +100,7 @@ public partial class SettingsWindow : Window
         CmbPolishStyle.SelectedIndex = _current.PolishStyle switch { "natural" => 1, "concise" => 2, "polite" => 3, _ => 0 };
 
         ChkTerms.IsChecked = _current.UseTermPreferences;
+        ChkHealPdf.IsChecked = _current.HealPdfLineBreaks;
         TxtTranslatePrompt.Text = _current.TranslatePrompt;
         TxtExplainPrompt.Text = _current.ExplainPrompt;
         TxtPolishPrompt.Text = _current.PolishPrompt;
@@ -141,6 +144,7 @@ public partial class SettingsWindow : Window
         CmbTargetLang.SelectionChanged += (_, _) => ApplyNow();
         CmbPolishStyle.SelectionChanged += (_, _) => ApplyNow();
         ChkTerms.Click += (_, _) => ApplyNow();
+        ChkHealPdf.Click += (_, _) => ApplyNow();
         ChkThinking.Click += (_, _) => ApplyNow();
 
         RadBtn.Checked += (_, _) => ApplyNow();
@@ -376,6 +380,7 @@ public partial class SettingsWindow : Window
         s.TargetLanguage = CmbTargetLang.SelectedIndex switch { 1 => "zh-CN", 2 => "en", 3 => "ja", _ => "auto" };
         s.PolishStyle = CmbPolishStyle.SelectedIndex switch { 1 => "natural", 2 => "concise", 3 => "polite", _ => "academic" };
         s.UseTermPreferences = ChkTerms.IsChecked == true;
+        s.HealPdfLineBreaks = ChkHealPdf.IsChecked == true;
         s.TranslatePrompt = TxtTranslatePrompt.Text.Trim();
         s.ExplainPrompt = TxtExplainPrompt.Text.Trim();
         s.PolishPrompt = TxtPolishPrompt.Text.Trim();
@@ -490,8 +495,8 @@ public partial class SettingsWindow : Window
             {
                 SetFeedback("正在验证 API 连接…", false, pending: true);
                 string reply = "";
-                await foreach (string chunk in new DeepSeekApiProvider().StreamAsync(new AiRequest(draft, "hello", TranslateMode.Translate), _cts.Token))
-                    reply += chunk;
+                await foreach (AiStreamChunk chunk in new DeepSeekApiProvider().StreamAsync(new AiRequest(draft, "hello", TranslateMode.Translate), _cts.Token))
+                    if (chunk.Kind == StreamKind.Content) reply += chunk.Delta;
                 SetFeedback($"连接成功（{draft.Model}）：{(reply.Length > 28 ? reply[..28] + "…" : reply).Replace('\n', ' ')}", false);
             }
         }

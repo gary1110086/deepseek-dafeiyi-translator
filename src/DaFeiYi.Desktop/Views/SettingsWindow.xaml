@@ -45,7 +45,7 @@
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
                                         <TextBlock Text="大肥译" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
                                         <Border Margin="5,0,0,0" Padding="5,1" CornerRadius="6" Background="{DynamicResource Accent.Primary}" VerticalAlignment="Center">
-                                            <TextBlock Text="v2.2" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Foreground}" />
+                                            <TextBlock x:Name="TxtHeroBadge" Text="v3.0" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Foreground}" />
                                         </Border>
                                     </StackPanel>
                                     <TextBlock Text="你的学术与双语阅读伙伴" FontSize="10" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,3,0,0" />
@@ -77,7 +77,7 @@
                                                    Foreground="{DynamicResource Text.Primary}" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </DockPanel>
-                                <TextBlock x:Name="RailUpdateSub" Text="当前 v2.2.0" FontSize="10"
+                                <TextBlock x:Name="RailUpdateSub" Text="当前 v3.0.0" FontSize="10"
                                            Foreground="{DynamicResource Text.Muted}" Margin="13,3,0,0" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
@@ -316,7 +316,8 @@
                             </StackPanel>
                         </UniformGrid>
 
-                        <CheckBox x:Name="ChkTerms" Content="翻译时参考我收藏的常用译法（笔记留在本机）" Margin="0,0,0,12" />
+                        <CheckBox x:Name="ChkTerms" Content="翻译时参考我收藏的常用译法（笔记留在本机）" Margin="0,0,0,7" />
+                        <CheckBox x:Name="ChkHealPdf" Content="自动缝合 PDF 划词断行与连字符（保留代码与分段）" Margin="0,0,0,12" />
 
                         <Expander Header="自定义翻译 / 解释 / 润色提示词">
                             <StackPanel Margin="0,8,0,0">
@@ -437,7 +438,7 @@
                                     </Border>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="当前版本" FontSize="12" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="TxtCurrentVer" Text="v2.2.0" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="TxtCurrentVer" Text="v3.0.0" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" Margin="6,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
 

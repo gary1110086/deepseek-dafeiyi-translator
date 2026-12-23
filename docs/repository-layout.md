@@ -1,4 +1,4 @@
-﻿# Repository Layout / 仓库目录架构（v2.2 · .NET 8.0）
+﻿# Repository Layout / 仓库目录架构（v3.0 · .NET 8.0）
 
 遵循第一性原理：**5 个职责清晰的一级目录，零死代码、零重复脚本、零提交二进制依赖**。
 
@@ -6,10 +6,10 @@
 DaFeiYi.sln                     .NET 8.0 解决方案入口
 Directory.Build.props           全局 C# 12 与版本号配置
 src/                            核心源码（严格 5 层单向依赖）
-  DaFeiYi.Core/                 纯领域模型、双语/润色/字体引擎、交互策略（net8.0）
+  DaFeiYi.Core/                 纯领域模型、双语/润色/字体/PDF自愈/Diff 引擎与交互策略（net8.0）
   DaFeiYi.Storage/              DPAPI 加密原子存储（兼容 v1/v2 用户数据）
-  DaFeiYi.Providers/            DeepSeek API SSE 流 + 官网桥接 + GitHub 版本检查
-  DaFeiYi.Platform/             Win32 快捷键/UIA/复制保护、系统原生 OCR、离线朗读
+  DaFeiYi.Providers/            DeepSeek API 推理+正文流 + 官网桥接 + GitHub 版本检查
+  DaFeiYi.Platform/             Win32 快捷键/UIA/无痕回写替换、系统原生 OCR、离线朗读
   DaFeiYi.Desktop/              WPF 插件客户端（Companion / Rendering / Themes / Views）
 tests/
   DaFeiYi.Tests/                独立静音离屏 xUnit 测试集（永不打入发行包）
@@ -30,5 +30,5 @@ scripts/                        唯一运维脚本目录
 ```powershell
 .\scripts\test.ps1
 .\scripts\build.ps1 -Test -OutputDirectory .\outputs\build
-.\scripts\package.ps1 -Test -OutputDirectory .\outputs\release-v2.2.0
+.\scripts\package.ps1 -Test -OutputDirectory .\outputs\release-v3.0.0
 ```

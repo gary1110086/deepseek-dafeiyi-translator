@@ -29,7 +29,7 @@ foreach($taskReadme in @('README.md','README.en.md')) {
     $taskText=[IO.File]::ReadAllText($taskPath).Replace('](docs/','](Assets/Documentation/docs/').Replace('](README.ja.md)','](Assets/Documentation/README.ja.md)')
     [IO.File]::WriteAllText($taskPath,$taskText,(New-Object Text.UTF8Encoding($false)))
 }
-$taskPublicDocs=@('getting-started.md','getting-started.en.md','repository-layout.md','images/desktop-companion.png','images/pet-interactions.png','images/edge-peek.gif','images/preview.png')
+$taskPublicDocs=@('getting-started.md','getting-started.en.md','repository-layout.md','images/desktop-companion.png','images/pet-interactions.png','images/edge-peek.gif','images/preview.png','images/v3-reading-ocean.png','images/v3-polish-diff.png','images/v3-ink-night.png','images/v3-settings.png')
 foreach($taskDoc in $taskPublicDocs) {
     $taskDestination=Join-Path $taskDocumentation ('docs/'+$taskDoc)
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $taskDestination) | Out-Null

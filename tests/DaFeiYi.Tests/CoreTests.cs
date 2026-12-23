@@ -135,4 +135,54 @@ public sealed class CoreTests
         Assert.Equal("Spin orbit torque", doc.Select(10, 15, 120, 15, false));
         Assert.Equal("Spin\nSwitching", doc.Select(0, 0, 52, 75, true));
     }
+
+    [Fact(DisplayName = "PDF 断行自愈缝合双栏连字符与中文折行并保护代码块与分段")]
+    public void PdfHealerFixesWrapsAndProtectsCode()
+    {
+        var en = PdfTextHealer.Heal("Spin-orbit torque en-\nables deterministic\nswitching in bilayers.\n\nSecond paragraph\ncontinues smoothly.");
+        Assert.True(en.WasHealed);
+        Assert.Equal("Spin-orbit torque enables deterministic switching in bilayers.\n\nSecond paragraph continues smoothly.", en.Text);
+
+        var zh = PdfTextHealer.Heal("自旋轨道力矩在室温下\n能够实现高效率的确定性\n磁矩翻转。");
+        Assert.True(zh.WasHealed);
+        Assert.Equal("自旋轨道力矩在室温下能够实现高效率的确定性磁矩翻转。", zh.Text);
+
+        string code = "public static int Add(int a, int b)\n{\n    return a + b;\n}";
+        var untouchedCode = PdfTextHealer.Heal(code);
+        Assert.False(untouchedCode.WasHealed);
+        Assert.Equal(code, untouchedCode.Text);
+
+        string bullets = "- First point\n- Second point\n- Third point";
+        var untouchedList = PdfTextHealer.Heal(bullets);
+        Assert.False(untouchedList.WasHealed);
+        Assert.Equal(bullets, untouchedList.Text);
+    }
+
+    [Fact(DisplayName = "逐词双语 Diff 引擎精准标记中英文删改且满足无损还原")]
+    public void InlineDiffEngineBilingualAndLossless()
+    {
+        string origEn = "We propose a very good method to get fast switching with low power in room temperature.";
+        string revEn = "We present a robust approach that achieves deterministic, low-power switching at room temperature.";
+        var en = InlineDiffEngine.Compare(origEn, revEn);
+        Assert.True(en.HasChanges);
+        Assert.True(en.Deletions <= 4, $"语义合并应避免被空格切碎成过多零散块，当前删改块数：{en.Deletions}");
+        Assert.Equal(origEn, string.Concat(en.Segments.Where(s => s.Op != DiffOp.Insert).Select(s => s.Text)));
+        Assert.Equal(revEn, string.Concat(en.Segments.Where(s => s.Op != DiffOp.Delete).Select(s => s.Text)));
+        Assert.Contains(en.Segments, s => s.Op == DiffOp.Delete && s.Text.Contains("propose"));
+        Assert.Contains(en.Segments, s => s.Op == DiffOp.Insert && s.Text.Contains("deterministic"));
+
+        string origZh = "本文提出了一个非常好的快速翻转方法。";
+        string revZh = "本文提出了一种高效稳健的确定性翻转方案。";
+        var zh = InlineDiffEngine.Compare(origZh, revZh);
+        Assert.True(zh.HasChanges);
+        Assert.Equal(origZh, string.Concat(zh.Segments.Where(s => s.Op != DiffOp.Insert).Select(s => s.Text)));
+        Assert.Equal(revZh, string.Concat(zh.Segments.Where(s => s.Op != DiffOp.Delete).Select(s => s.Text)));
+
+        // Large 6000-char safety check (must use coarse fallback without hanging)
+        string bigA = string.Join(" ", Enumerable.Repeat("Spin orbit torque enables switching.", 150));
+        string bigB = string.Join(" ", Enumerable.Repeat("Spin orbit torque achieves rapid switching.", 150));
+        var big = InlineDiffEngine.Compare(bigA, bigB);
+        Assert.Equal(bigA, string.Concat(big.Segments.Where(s => s.Op != DiffOp.Insert).Select(s => s.Text)));
+        Assert.Equal(bigB, string.Concat(big.Segments.Where(s => s.Op != DiffOp.Delete).Select(s => s.Text)));
+    }
 }

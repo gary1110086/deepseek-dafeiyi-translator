@@ -74,6 +74,9 @@ public static class Win32Native
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
@@ -104,6 +107,7 @@ public static class Win32Native
     public static WpfPoint Cursor() { GetCursorPos(out var p); return new WpfPoint(p.X, p.Y); }
     public static IntPtr RootAt(WpfPoint p) => GetAncestor(WindowFromPoint(new POINT { X = (int)p.X, Y = (int)p.Y }), 2);
     public static bool IsOwnWindow(IntPtr hwnd) { GetWindowThreadProcessId(hwnd, out uint pid); return pid == OwnPid; }
+    public static bool CanReplaceTarget(IntPtr hwnd) => hwnd != IntPtr.Zero && IsWindow(hwnd) && IsWindowVisible(hwnd) && !IsOwnWindow(hwnd);
     public static uint InputStamp() { var i = new LASTINPUTINFO { Size = (uint)Marshal.SizeOf<LASTINPUTINFO>() }; return GetLastInputInfo(ref i) ? i.Time : 0; }
     public static bool ModifiersReleased() => ClipboardCapture.ModifiersClear(Down(0x11), Down(0x12), Down(0x10), Down(0x5B) || Down(0x5C));
 
@@ -203,6 +207,58 @@ public static class Win32Native
             break;
         }
         return text.Trim();
+    }
+
+    private static bool SendPasteKeys()
+    {
+        ushort[] codes = [0x11, 0x56, 0x56, 0x11]; // Ctrl down, V down, V up, Ctrl up
+        var keys = new INPUT[4];
+        for (int i = 0; i < 4; i++)
+            keys[i] = new INPUT { Type = 1, Data = new INPUTUNION { Keyboard = new KEYBDINPUT { VirtualKey = codes[i], Flags = i >= 2 ? 2u : 0u } } };
+        return SendInput(4, keys, Marshal.SizeOf<INPUT>()) == 4;
+    }
+
+    public static async Task<bool> ReplaceSelectionInWindowAsync(IntPtr target, string replacement)
+    {
+        if (string.IsNullOrEmpty(replacement)) return false;
+
+        string? backupText = null;
+        bool hasBackup = false;
+        try
+        {
+            if (WpfClipboard.ContainsText()) { backupText = WpfClipboard.GetText(); hasBackup = true; }
+            WpfClipboard.SetText(replacement);
+        }
+        catch { return false; }
+
+        uint pasteSeq = GetClipboardSequenceNumber();
+        if (!CanReplaceTarget(target)) return false;
+
+        // Wait briefly so Ctrl+Enter shortcut keys are released before sending Ctrl+V
+        for (int i = 0; i < 18 && !ModifiersReleased(); i++) await Task.Delay(25);
+        if (!CanReplaceTarget(target)) return false;
+
+        SetForegroundWindow(target);
+        bool focused = false;
+        for (int i = 0; i < 12; i++)
+        {
+            if (GetForegroundWindow() == target) { focused = true; break; }
+            await Task.Delay(20);
+        }
+        if (!focused) return false;
+
+        if (!SendPasteKeys()) return false;
+
+        // Allow target editor to consume WM_PASTE, then silently restore user's previous clipboard
+        if (hasBackup && backupText is not null)
+        {
+            await Task.Delay(170);
+            if (GetClipboardSequenceNumber() == pasteSeq)
+            {
+                try { WpfClipboard.SetText(backupText); } catch { }
+            }
+        }
+        return true;
     }
 }
 

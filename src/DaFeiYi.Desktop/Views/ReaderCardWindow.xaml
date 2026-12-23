@@ -141,6 +141,11 @@
                                                        Foreground="{DynamicResource Text.Secondary}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                                         </ScrollViewer>
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="6,0,0,0">
+                                            <Border x:Name="HealedBadge" Visibility="Collapsed" Padding="6,1" CornerRadius="6" Margin="0,0,4,0"
+                                                    Background="{DynamicResource Accent.Soft}" Cursor="Hand"
+                                                    ToolTip="已自动缝合 PDF 断行 · 点击切换原始断行" MouseLeftButtonUp="OnToggleRawSource">
+                                                <TextBlock Text="已缝合" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Primary}" />
+                                            </Border>
                                             <Border x:Name="TermCountBadge" Visibility="Collapsed" Padding="6,1" CornerRadius="6" Margin="0,0,4,0"
                                                     Background="{DynamicResource Accent.Soft}">
                                                 <TextBlock x:Name="TermCountText" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Primary}" />
@@ -195,10 +200,41 @@
                                           Fill="{DynamicResource Accent.Soft}" Opacity="0.52" />
                                 </Grid>
 
-                                <RichTextBox x:Name="AnswerBox" IsReadOnly="True" IsDocumentEnabled="True"
-                                             BorderThickness="0" Background="Transparent" Padding="13,10,9,10"
-                                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                             SelectionBrush="{DynamicResource Selection.Fill}" />
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Live Collapsible Reasoning Drawer (Visible Only When Model Emits Thinking Stream) -->
+                                    <Border x:Name="ReasoningCard" Grid.Row="0" Visibility="Collapsed" Margin="10,9,10,0"
+                                            CornerRadius="9" Padding="10,6"
+                                            Background="{DynamicResource Reasoning.Surface}"
+                                            BorderBrush="{DynamicResource Reasoning.Border}" BorderThickness="1">
+                                        <StackPanel>
+                                            <DockPanel Cursor="Hand" Background="Transparent" MouseLeftButtonUp="OnToggleReasoning">
+                                                <TextBlock x:Name="ReasoningChevron" DockPanel.Dock="Right" Text="▴" FontSize="10.5"
+                                                           Foreground="{DynamicResource Text.Muted}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Ellipse x:Name="ReasoningDot" Width="6" Height="6" Fill="{DynamicResource Accent.Primary}"
+                                                             VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                    <TextBlock x:Name="ReasoningTitle" Text="深度思考中…" FontSize="11" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource Accent.Primary}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <ScrollViewer x:Name="ReasoningScroll" MaxHeight="104" Margin="0,5,0,1"
+                                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                <TextBlock x:Name="ReasoningText" FontSize="11.5" LineHeight="17.5"
+                                                           TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" />
+                                            </ScrollViewer>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <RichTextBox x:Name="AnswerBox" Grid.Row="1" IsReadOnly="True" IsDocumentEnabled="True"
+                                                 BorderThickness="0" Background="Transparent" Padding="13,10,9,10"
+                                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                                 SelectionBrush="{DynamicResource Selection.Fill}" />
+                                </Grid>
                             </Grid>
                         </Border>
 
@@ -218,6 +254,11 @@
                                     <TextBlock x:Name="MetaStatusText" Text="就绪" FontSize="11" Foreground="{DynamicResource Text.Muted}"
                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="BtnDiff" Content="对比" Style="{StaticResource GhostButton}" FontSize="11" Padding="7,3" Visibility="Collapsed"
+                                                ToolTip="切换逐词修改对照视图 · Ctrl+Shift+D" Click="OnDiffToggle" />
+                                        <Button x:Name="BtnReplace" Content="替换" Style="{StaticResource GhostButton}" FontSize="11" Padding="7,3" Visibility="Collapsed"
+                                                Foreground="{DynamicResource Accent.Primary}" FontWeight="SemiBold"
+                                                ToolTip="一键替回原软件选区（自动保留原剪贴板）· Ctrl+Enter" Click="OnReplaceClick" />
                                         <Button x:Name="BtnSpeak" Content="朗读" Style="{StaticResource GhostButton}" FontSize="11" Padding="7,3"
                                                 ToolTip="左键朗读选区或原文 · 右键选语音和语速" Click="OnSpeakClick" PreviewMouseRightButtonUp="OnSpeakRightClick" />
                                         <Button x:Name="BtnSaveTerm" Content="收藏" Style="{StaticResource GhostButton}" FontSize="11" Padding="7,3"

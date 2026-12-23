@@ -250,7 +250,7 @@ public sealed class DeepSeekWebHostWindow : Window
         catch { _status.Text = "导出失败，请选择可写目录。"; }
     }
 
-    public async IAsyncEnumerable<string> StreamAsync(AiRequest req, [EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<AiStreamChunk> StreamAsync(AiRequest req, [EnumeratorCancellation] CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         bool owns = false, filled = false, attached = false;
@@ -341,7 +341,7 @@ public sealed class DeepSeekWebHostWindow : Window
             if (!sent) throw new InvalidOperationException("官网发送按钮不可用，请检查页面状态。");
 
             var decoder = new WebAnswerStream();
-            int read = 0; string emitted = "";
+            int read = 0; string emitted = "", emittedThink = "";
             var sw = Stopwatch.StartNew();
             while (sw.Elapsed.TotalSeconds < (req.Settings.Thinking ? 180 : 90))
             {
@@ -351,8 +351,10 @@ public sealed class DeepSeekWebHostWindow : Window
                 if (st is null || st.Value.GetProperty("id").GetString() != id) throw new InvalidOperationException("官网会话已切换，请重试。");
                 string body = st.Value.GetProperty("body").GetString() ?? "";
                 if (body.Length > read) { decoder.Feed(body[read..]); read = body.Length; }
+                string thinking = decoder.Thinking;
+                if (thinking.Length > emittedThink.Length) { yield return new AiStreamChunk(StreamKind.Reasoning, thinking[emittedThink.Length..]); emittedThink = thinking; }
                 string answer = decoder.Answer;
-                if (answer.Length > emitted.Length) { yield return answer[emitted.Length..]; emitted = answer; }
+                if (answer.Length > emitted.Length) { yield return new AiStreamChunk(StreamKind.Content, answer[emitted.Length..]); emitted = answer; }
                 if (decoder.Error.Length > 0) throw new InvalidOperationException(decoder.Error);
                 if (st.Value.GetProperty("done").GetBoolean())
                 {

@@ -39,6 +39,12 @@
     <SolidColorBrush x:Key="Status.Danger" Color="{StaticResource Color.Danger}" />
     <SolidColorBrush x:Key="Selection.Fill" Color="{StaticResource Color.Selection}" />
     <SolidColorBrush x:Key="Wave.Fill" Color="#22157FA4" />
+    <SolidColorBrush x:Key="Diff.DeleteBg" Color="#FCEAEA" />
+    <SolidColorBrush x:Key="Diff.DeleteFg" Color="#B23B38" />
+    <SolidColorBrush x:Key="Diff.InsertBg" Color="#DCF4ED" />
+    <SolidColorBrush x:Key="Diff.InsertFg" Color="#147254" />
+    <SolidColorBrush x:Key="Reasoning.Surface" Color="#EDF6FB" />
+    <SolidColorBrush x:Key="Reasoning.Border" Color="#C4DFEE" />
 
     <LinearGradientBrush x:Key="Header.Brush" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="#DEF0FA" Offset="0" />

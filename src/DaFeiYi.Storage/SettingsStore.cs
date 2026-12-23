@@ -52,6 +52,7 @@ public static class SettingsStore
             s.ReadingFontSize = GetInt(root, "readingFontSize", s.ReadingFontSize);
             s.ReadingLineSpacing = GetDouble(root, "readingLineSpacing", s.ReadingLineSpacing);
             s.UseTermPreferences = GetBool(root, "useTermPreferences", s.UseTermPreferences);
+            s.HealPdfLineBreaks = GetBool(root, "healPdfLineBreaks", s.HealPdfLineBreaks);
 
             s.SpeechVoice = GetStr(root, "speechVoice", s.SpeechVoice);
             s.SpeechRate = GetInt(root, "speechRate", s.SpeechRate);
@@ -126,6 +127,7 @@ public static class SettingsStore
             ["readingFontSize"] = s.ReadingFontSize,
             ["readingLineSpacing"] = s.ReadingLineSpacing,
             ["useTermPreferences"] = s.UseTermPreferences,
+            ["healPdfLineBreaks"] = s.HealPdfLineBreaks,
             ["speechVoice"] = s.SpeechVoice,
             ["speechRate"] = s.SpeechRate,
             ["translatePrompt"] = s.TranslatePrompt,

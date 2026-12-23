@@ -14,6 +14,10 @@ using DaFeiYi.Platform;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 using WpfBrushes = System.Windows.Media.Brushes;
+using WpfDataFormats = System.Windows.DataFormats;
+using WpfDataObject = System.Windows.IDataObject;
+using WpfDragDropEffects = System.Windows.DragDropEffects;
+using WpfDragEventArgs = System.Windows.DragEventArgs;
 using WpfImage = System.Windows.Controls.Image;
 using WpfPoint = System.Windows.Point;
 using WpfRect = System.Windows.Rect;
@@ -126,8 +130,9 @@ public static class EdgeArt
 
 public sealed class PetOrbWindow : Window
 {
-    public event Action? ScreenRequested, ClipboardRequested, ResultRequested, SettingsRequested, DisableRequested, PositionChanged, InteractionStarted, PreferencesChanged;
-    public event Action<string>? ModeRequested;
+    public event Action? ScreenRequested, ClipboardRequested, ResultRequested, SettingsRequested, DisableRequested, PositionChanged, InteractionStarted, PreferencesChanged, QuickComposeRequested;
+    public event Action<string>? ModeRequested, TextDropped;
+    public event Action<WpfDataObject>? ImagesDropped;
 
     private readonly ContextMenu _menu = new();
     private readonly MenuItem _modeMenu;
@@ -143,14 +148,15 @@ public sealed class PetOrbWindow : Window
     private readonly EdgeReveal _edge = new();
     private readonly PetAnimation _animation = new(PetAssets.Shared.Clips);
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Background);
+    private readonly DispatcherTimer _clickTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
 
-    private string _dockSide = "", _statusText = "就绪", _shownClip = "";
+    private string _dockSide = "", _statusText = "就绪", _shownClip = "", _pendingClickAction = "poke";
     private Drawing.Rectangle _dockWork;
     private double _dockY, _lastEdge = -1;
     private long _lastTick, _statusDeadline, _captionDeadline, _nextMicro = 30000, _chainDeadline;
     private int _chain = -1, _shownIndex = -1;
-    private bool _previewing, _pressed, _dragged, _isCompanion;
+    private bool _previewing, _pressed, _dragged, _isCompanion, _dropHover;
     private WpfPoint _origin;
     private WpfRect _initialBounds;
 
@@ -174,13 +180,22 @@ public sealed class PetOrbWindow : Window
     public PetOrbWindow()
     {
         Title = "大肥译 · 大肥鱼娘";
-        Width = 176; Height = 177; Topmost = true; ShowInTaskbar = false; ShowActivated = false; Focusable = false;
+        Width = 176; Height = 177; Topmost = true; ShowInTaskbar = false; ShowActivated = false; Focusable = false; AllowDrop = true;
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true; Background = WpfBrushes.Transparent;
 
         _fallback.SetResourceReference(TextBlock.ForegroundProperty, "Accent.Primary");
         _caption.SetResourceReference(TextBlock.ForegroundProperty, "Text.Secondary");
 
-        _ball = new Border { Background = WpfBrushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, Child = _portrait, ToolTip = "单击 / 右键：快捷菜单 · 按住拖动：移动位置" };
+        _ball = new Border
+        {
+            Background = WpfBrushes.Transparent,
+            BorderBrush = WpfBrushes.Transparent,
+            BorderThickness = new Thickness(2),
+            CornerRadius = new CornerRadius(24),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Child = _portrait,
+            ToolTip = "单击：快捷菜单 · 双击：速写/速译 · 拖入文字/图片：直接解析 · 按住拖动：移动"
+        };
         _pill = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 3, 9, 3), HorizontalAlignment = System.Windows.HorizontalAlignment.Center, MaxWidth = 166, Child = _caption };
         _pill.SetResourceReference(Border.BackgroundProperty, "Surface.Elevated");
         _pill.SetResourceReference(Border.BorderBrushProperty, "Border.Hairline");
@@ -203,11 +218,30 @@ public sealed class PetOrbWindow : Window
 
         BuildMenu();
 
+        _clickTimer.Tick += (_, _) =>
+        {
+            _clickTimer.Stop();
+            PlayInteraction(_pendingClickAction);
+            OpenMenu();
+            TryDock();
+        };
+
         _ball.MouseLeftButtonDown += (_, e) =>
         {
             InteractionStarted?.Invoke();
             CloseMenu();
             Undock();
+            if (e.ClickCount >= 2)
+            {
+                _clickTimer.Stop();
+                _pressed = false; _dragged = false;
+                PlayInteraction("head_pat");
+                _caption.Text = "速写模式";
+                _captionDeadline = _clock.ElapsedMilliseconds + 1800;
+                QuickComposeRequested?.Invoke();
+                e.Handled = true;
+                return;
+            }
             _origin = Win32Native.Cursor();
             _initialBounds = Win32Native.Bounds(this);
             _pressed = true; _dragged = false;
@@ -220,7 +254,7 @@ public sealed class PetOrbWindow : Window
             var cur = Win32Native.Cursor();
             var delta = cur - _origin;
             if (!_dragged && delta.Length < 4) return;
-            if (!_dragged) { _chain = -1; _previewing = false; _animation.Play("dragging", int.MaxValue); RenderFrame(); }
+            if (!_dragged) { _clickTimer.Stop(); _chain = -1; _previewing = false; _animation.Play("dragging", int.MaxValue); RenderFrame(); }
             _dragged = true;
             Win32Native.MoveWithoutActivation(this, _initialBounds.X + delta.X, _initialBounds.Y + delta.Y);
             e.Handled = true;
@@ -234,21 +268,25 @@ public sealed class PetOrbWindow : Window
             else
             {
                 var pos = e.GetPosition(_ball);
-                PlayInteraction(pos.Y < _ball.ActualHeight * 0.48 ? "head_pat" : pos.X > _ball.ActualWidth * 0.72 ? "tail" : "poke");
-                OpenMenu();
-                TryDock();
+                _pendingClickAction = pos.Y < _ball.ActualHeight * 0.48 ? "head_pat" : pos.X > _ball.ActualWidth * 0.72 ? "tail" : "poke";
+                _clickTimer.Stop();
+                _clickTimer.Start();
             }
             e.Handled = true;
         };
         _ball.LostMouseCapture += (_, _) => { if (_pressed && _dragged) { Win32Native.Clamp(this); TryDock(); PositionChanged?.Invoke(); StartRelease(); } _pressed = false; };
-        _ball.MouseRightButtonDown += (_, _) => InteractionStarted?.Invoke();
+        _ball.MouseRightButtonDown += (_, _) => { _clickTimer.Stop(); InteractionStarted?.Invoke(); };
         _ball.MouseRightButtonUp += (_, e) => { OpenMenu(); e.Handled = true; };
         KeyDown += (_, e) => { if (e.Key == Key.Escape) { CloseMenu(); e.Handled = true; } };
 
+        PreviewDragOver += OnPreviewDragOver;
+        PreviewDragLeave += OnPreviewDragLeave;
+        PreviewDrop += OnPreviewDrop;
+
         _timer.Interval = TimeSpan.FromMilliseconds(42);
         _timer.Tick += (_, _) => Animate();
-        IsVisibleChanged += (_, _) => { if (IsVisible) { _lastTick = _clock.ElapsedMilliseconds; Animate(); _timer.Start(); } else _timer.Stop(); };
-        Closed += (_, _) => { _timer.Stop(); CloseMenu(); };
+        IsVisibleChanged += (_, _) => { if (IsVisible) { _lastTick = _clock.ElapsedMilliseconds; Animate(); _timer.Start(); } else { _timer.Stop(); _clickTimer.Stop(); } };
+        Closed += (_, _) => { _timer.Stop(); _clickTimer.Stop(); CloseMenu(); };
 
         ApplySize(176);
         RenderFrame();
@@ -441,7 +479,85 @@ public sealed class PetOrbWindow : Window
             try { Dispatcher.Invoke(DispatcherPriority.Background, () => { }); } catch (InvalidOperationException) { }
     }
 
-    public void Suspend() { _timer.Stop(); CloseMenu(); Hide(); }
+    public void Suspend() { _timer.Stop(); _clickTimer.Stop(); SetDropGlow(false); CloseMenu(); Hide(); }
+
+    public static bool CanAcceptDrop(WpfDataObject? data)
+    {
+        if (data is null) return false;
+        if (HasImageDrop(data)) return true;
+        if (data.GetDataPresent(WpfDataFormats.UnicodeText) || data.GetDataPresent(WpfDataFormats.Text))
+            return !string.IsNullOrWhiteSpace(data.GetData(WpfDataFormats.UnicodeText) as string ?? data.GetData(WpfDataFormats.Text) as string);
+        return false;
+    }
+
+    private static bool HasImageDrop(WpfDataObject data)
+    {
+        if (data.GetDataPresent(WpfDataFormats.Bitmap)) return true;
+        if (data.GetDataPresent(WpfDataFormats.FileDrop) && data.GetData(WpfDataFormats.FileDrop) is string[] files)
+            return files.Length > 0 && files.All(ImageCodec.IsImageFile);
+        return false;
+    }
+
+    private void SetDropGlow(bool active)
+    {
+        _dropHover = active;
+        if (active)
+        {
+            _ball.BorderBrush = ThemeManager.Brush("Accent.Primary");
+            _ball.Background = ThemeManager.Brush("Accent.Soft");
+        }
+        else
+        {
+            _ball.BorderBrush = WpfBrushes.Transparent;
+            _ball.Background = WpfBrushes.Transparent;
+        }
+    }
+
+    private void OnPreviewDragOver(object sender, WpfDragEventArgs e)
+    {
+        bool ok = CanAcceptDrop(e.Data);
+        e.Effects = ok ? WpfDragDropEffects.Copy : WpfDragDropEffects.None;
+        if (ok && !_dropHover)
+        {
+            Undock();
+            SetDropGlow(true);
+            _animation.Play("waiting", 1600);
+            _caption.Text = "松手喂给大肥鱼";
+            _captionDeadline = _clock.ElapsedMilliseconds + 1600;
+            RenderFrame();
+        }
+        e.Handled = true;
+    }
+
+    private void OnPreviewDragLeave(object sender, WpfDragEventArgs e)
+    {
+        if (!_dropHover) return;
+        SetDropGlow(false);
+        _captionDeadline = 0;
+        _caption.Text = _statusText;
+    }
+
+    private void OnPreviewDrop(object sender, WpfDragEventArgs e)
+    {
+        SetDropGlow(false);
+        if (!CanAcceptDrop(e.Data)) return;
+        e.Handled = true;
+        PlayInteraction("eat_token");
+        if (HasImageDrop(e.Data))
+        {
+            _caption.Text = "收到图片，马上解析";
+            _captionDeadline = _clock.ElapsedMilliseconds + 2200;
+            ImagesDropped?.Invoke(e.Data);
+            return;
+        }
+        string? text = e.Data.GetData(WpfDataFormats.UnicodeText) as string ?? e.Data.GetData(WpfDataFormats.Text) as string;
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            _caption.Text = "收到文字，马上处理";
+            _captionDeadline = _clock.ElapsedMilliseconds + 2200;
+            TextDropped?.Invoke(text.Trim());
+        }
+    }
 
     public void RestorePosition(AppSettings s)
     {

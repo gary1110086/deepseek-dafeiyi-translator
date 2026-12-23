@@ -56,19 +56,19 @@ public sealed class WebAnswerStream
     public bool Finished { get; private set; }
     public string Error { get; private set; } = "";
 
-    public string Answer
+    public string Answer => CollectFragments("RESPONSE");
+    public string Thinking => CollectFragments("THINK");
+
+    private string CollectFragments(string type)
     {
-        get
+        if (_doc["response"] is not JsonObject resp || resp["fragments"] is not JsonArray arr) return "";
+        var sb = new StringBuilder();
+        foreach (var node in arr)
         {
-            if (_doc["response"] is not JsonObject resp || resp["fragments"] is not JsonArray arr) return "";
-            var sb = new StringBuilder();
-            foreach (var node in arr)
-            {
-                if (node is JsonObject f && f["type"]?.GetValue<string>() == "RESPONSE" && f["content"] is not null)
-                    sb.Append(f["content"]!.GetValue<string>());
-            }
-            return sb.ToString();
+            if (node is JsonObject f && f["type"]?.GetValue<string>() == type && f["content"] is not null)
+                sb.Append(f["content"]!.GetValue<string>());
         }
+        return sb.ToString();
     }
 
     public void Feed(string delta)

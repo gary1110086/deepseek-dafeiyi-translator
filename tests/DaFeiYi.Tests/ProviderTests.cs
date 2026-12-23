@@ -11,7 +11,7 @@ namespace DaFeiYi.Tests;
 
 public sealed class ProviderTests
 {
-    [Fact(DisplayName = "DeepSeek API 流式解析 UTF-8 SSE 响应")]
+    [Fact(DisplayName = "DeepSeek API 流式分离解析推理思考流与正文响应")]
     public async Task DeepSeekApiStreamsUtf8Sse()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -24,29 +24,36 @@ public sealed class ProviderTests
             using var stream = client.GetStream();
             _ = await stream.ReadAsync(new byte[4096]);
             string sse = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                + "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"分析术语…\"}}]}\n\n"
                 + "data: {\"choices\":[{\"delta\":{\"content\":\"自旋\"}}]}\n\n"
                 + "data: {\"choices\":[{\"delta\":{\"content\":\"轨道力矩\"}}]}\n\n"
                 + "data: [DONE]\n\n";
             await stream.WriteAsync(Encoding.UTF8.GetBytes(sse));
         });
 
-        var s = new AppSettings { ApiKey = "test-key", BaseUrl = $"http://127.0.0.1:{port}/v1", Model = "deepseek-flash" };
-        var sb = new StringBuilder();
-        await foreach (string chunk in new DeepSeekApiProvider().StreamAsync(new AiRequest(s, "spin-orbit torque", TranslateMode.Translate), CancellationToken.None))
-            sb.Append(chunk);
+        var s = new AppSettings { ApiKey = "test-key", BaseUrl = $"http://127.0.0.1:{port}/v1", Model = "deepseek-flash", Thinking = true };
+        var content = new StringBuilder();
+        var reasoning = new StringBuilder();
+        await foreach (AiStreamChunk chunk in new DeepSeekApiProvider().StreamAsync(new AiRequest(s, "spin-orbit torque", TranslateMode.Translate), CancellationToken.None))
+        {
+            if (chunk.Kind == StreamKind.Reasoning) reasoning.Append(chunk.Delta);
+            else content.Append(chunk.Delta);
+        }
 
         await serverTask;
-        Assert.Equal("自旋轨道力矩", sb.ToString());
+        Assert.Equal("分析术语…", reasoning.ToString());
+        Assert.Equal("自旋轨道力矩", content.ToString());
     }
 
-    [Fact(DisplayName = "官网桥接流重组增量补丁并过滤思考片段")]
+    [Fact(DisplayName = "官网桥接流分离重组思考过程与正文片段")]
     public void WebAnswerStreamReconstructsPatches()
     {
         var stream = new WebAnswerStream();
-        stream.Feed("data: {\"v\":{\"response\":{\"fragments\":[{\"type\":\"THINK\",\"content\":\"hidden\"},{\"type\":\"RESPONSE\",\"content\":\"Hello \"}],\"status\":\"WIP\"}}}\n\n");
+        stream.Feed("data: {\"v\":{\"response\":{\"fragments\":[{\"type\":\"THINK\",\"content\":\"step 1\"},{\"type\":\"RESPONSE\",\"content\":\"Hello \"}],\"status\":\"WIP\"}}}\n\n");
         stream.Feed("data: {\"p\":\"response/fragments/1/content\",\"o\":\"APPEND\",\"v\":\"$E=mc^2$\"}\n\n");
         stream.Feed("data: {\"p\":\"response/status\",\"o\":\"SET\",\"v\":\"FINISHED\"}\n\n");
         Assert.True(stream.Finished);
+        Assert.Equal("step 1", stream.Thinking);
         Assert.Equal("Hello $E=mc^2$", stream.Answer);
     }
 

@@ -66,14 +66,14 @@ public sealed class AppOrchestrator : IDisposable
 
     private CancellationTokenSource? _reqCts, _ocrCts;
     private CachedResult? _activeConv, _readingConv;
-    private string _selectedText = "", _retryMode = TranslateMode.Translate, _retrySource = "", _readingQuestion = "";
+    private string _selectedText = "", _rawSelectedText = "", _retryMode = TranslateMode.Translate, _retrySource = "", _readingQuestion = "";
     private string? _retryQuestion;
     private ImagePayload? _selectedImage;
     private WpfPoint _anchor = new(420, 260), _downPt, _lastUpPt, _pendingPt;
-    private IntPtr _chipOwner, _pendingHwnd, _hotkeyHwnd;
+    private IntPtr _chipOwner, _pendingHwnd, _hotkeyHwnd, _replaceTargetHwnd;
     private long _chipActionAt, _popupActionAt, _lastUpTime = -1000, _pendingAt;
     private int _selVersion, _pendingVer, _ocrStartVer;
-    private bool _disposed, _ocrStarting, _popupOutsidePress, _mouseDown, _shiftDown, _readingFocused, _readingRetry, _readingEscHeld;
+    private bool _disposed, _ocrStarting, _popupOutsidePress, _mouseDown, _shiftDown, _readingFocused, _readingRetry, _readingEscHeld, _sourceHealedPdf;
 
     private bool ReadingIsSaved => ReferenceEquals(_reading, _savedReading);
     private string IdleCaption => _settings.Mode == "companion" ? "陪伴模式" : _settings.Enabled ? "就绪" : "已暂停";
@@ -166,7 +166,21 @@ public sealed class AppOrchestrator : IDisposable
         };
         Reader.SpeechPreferencesChanged += (v, r) => { _settings.SpeechVoice = v; _settings.SpeechRate = r; Reader.ApplySettings(_settings); SaveQuietly(); };
         Reader.ServiceRequested += ChangeService;
-        Reader.FollowRequested += q => _ = (_readingFocused ? ReadingAskAsync(q) : RequestAsync(TranslateMode.Followup, q));
+        Reader.FollowRequested += q =>
+        {
+            if (_readingFocused) _ = ReadingAskAsync(q);
+            else if (string.IsNullOrWhiteSpace(_selectedText))
+            {
+                _replaceTargetHwnd = IntPtr.Zero;
+                PrepareSourceText(q, false);
+                _selectedImage = null;
+                ClearConv();
+                _ = RequestAsync(Reader.CurrentMode, null);
+            }
+            else _ = RequestAsync(TranslateMode.Followup, q);
+        };
+        Reader.ReplaceRequested += txt => _ = ReplaceSelectionAsync(txt);
+        Reader.ToggleRawSourceRequested += ToggleRawSource;
         Reader.DismissRequested += Dismiss;
         Reader.SettingsRequested += OpenSettings;
         Reader.ScreenRequested += () => _ = StartOcrAsync();
@@ -206,6 +220,9 @@ public sealed class AppOrchestrator : IDisposable
         Orb.SettingsRequested += OpenSettings;
         Orb.DisableRequested += () => SetResident(false);
         Orb.ModeRequested += m => ChangeMode(m);
+        Orb.QuickComposeRequested += OpenQuickCompose;
+        Orb.TextDropped += text => _ = HandleOrbDroppedTextAsync(text);
+        Orb.ImagesDropped += HandleOrbDroppedImages;
         Orb.PositionChanged += () => { var p = Orb.SavedPosition; _settings.OrbX = (int)p.X; _settings.OrbY = (int)p.Y; SaveQuietly(); };
         Orb.PreferencesChanged += () => { _settings.PetSize = Orb.PetSize; _settings.ReducedMotion = Orb.ReducedMotion; _settings.EdgeHide = Orb.EdgeHide; _settings.HideIdleCaption = Orb.HideIdleCaption; SaveQuietly(); };
         Orb.InteractionStarted += () => { _selVersion++; _pendingAt = 0; _selectionPolicy.Clear(); Capsule.Hide(); if (_reqCts is null) Orb.SetStatus("idle", IdleCaption, 0); };
@@ -531,6 +548,98 @@ public sealed class AppOrchestrator : IDisposable
         }
     }
 
+    private void PrepareSourceText(string raw, bool applyPdfHeal)
+    {
+        _rawSelectedText = (raw ?? "").Trim();
+        if (applyPdfHeal && _settings.HealPdfLineBreaks)
+        {
+            var healed = PdfTextHealer.Heal(_rawSelectedText);
+            _selectedText = healed.Text;
+            _sourceHealedPdf = healed.WasHealed;
+        }
+        else
+        {
+            _selectedText = _rawSelectedText;
+            _sourceHealedPdf = false;
+        }
+    }
+
+    private void ToggleRawSource()
+    {
+        if (string.IsNullOrWhiteSpace(_rawSelectedText) || _rawSelectedText == _selectedText && !_sourceHealedPdf) return;
+        if (_sourceHealedPdf)
+        {
+            _selectedText = _rawSelectedText;
+            _sourceHealedPdf = false;
+        }
+        else
+        {
+            var healed = PdfTextHealer.Heal(_rawSelectedText);
+            _selectedText = healed.Text;
+            _sourceHealedPdf = healed.WasHealed;
+        }
+        Reader.SetSource(_selectedText, _sourceHealedPdf);
+        _ = RequestAsync(Reader.CurrentMode, null);
+    }
+
+    private void OpenQuickCompose()
+    {
+        LeaveReading();
+        _selVersion++; _pendingAt = 0; CancelOcr(); CancelRequest(); Capsule.Hide();
+        _selectedText = ""; _rawSelectedText = ""; _sourceHealedPdf = false;
+        _selectedImage = null; _replaceTargetHwnd = IntPtr.Zero;
+        ClearConv();
+        _anchor = Win32Native.Cursor();
+        Reader.EnterQuickCompose();
+        ShowReader();
+        Win32Native.Place(Reader, _anchor);
+        Reader.Activate();
+    }
+
+    private async Task HandleOrbDroppedTextAsync(string text)
+    {
+        _selVersion++; _pendingAt = 0; CancelOcr(); HideCapsule();
+        string trimmed = text.Trim();
+        if (trimmed.Length == 0) return;
+        if (trimmed.Length > 6000) { ShowNotice("拖入文字超过 6000 字符，请分段拖入。", Win32Native.Cursor()); return; }
+        _replaceTargetHwnd = IntPtr.Zero;
+        PrepareSourceText(trimmed, true);
+        _selectedImage = null;
+        _anchor = Win32Native.Cursor();
+        ClearConv();
+        _selectionPolicy.Clear();
+        await RequestAsync(TranslateMode.Translate, null);
+    }
+
+    private void HandleOrbDroppedImages(WpfDataObject data)
+    {
+        try
+        {
+            var imgs = DecodeImages(data);
+            if (imgs.Count == 1) _ = SubmitOcrImageAsync(imgs[0]);
+            else if (imgs.Count > 1) ShowImagePreview(imgs);
+        }
+        catch (Exception e) { ShowNotice("图片解析失败：" + e.Message, Win32Native.Cursor()); }
+    }
+
+    private async Task ReplaceSelectionAsync(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var target = _replaceTargetHwnd;
+        Reader.Hide();
+        bool ok = await Win32Native.ReplaceSelectionInWindowAsync(target, text);
+        if (ok)
+        {
+            Orb.SetStatus("success", "已回写替换", 2600);
+        }
+        else
+        {
+            Orb.SetStatus("waiting", "已复制到剪贴板", 3000);
+            ShowReader();
+            Reader.SetBusy(false, "原窗口未响应回写 · 已复制到剪贴板");
+        }
+    }
+
     private void PollClipboard()
     {
         if (_settings.Mode != "clipboard") return;
@@ -541,7 +650,7 @@ public sealed class AppOrchestrator : IDisposable
         try { if (WpfClipboard.ContainsText()) text = WpfClipboard.GetText(); } catch { return; }
         var action = _clipboardWatch.Accept(text);
         if (action == SelectionAction.TooLong) ShowNotice("剪贴板文字超过 6000 字符，请分段复制。", Win32Native.Cursor());
-        else if (action == SelectionAction.Translate) { _selectedText = text.Trim(); _selectedImage = null; _anchor = Win32Native.Cursor(); ClearConv(); _ = RequestAsync(TranslateMode.Translate, null); }
+        else if (action == SelectionAction.Translate) { _replaceTargetHwnd = IntPtr.Zero; PrepareSourceText(text, true); _selectedImage = null; _anchor = Win32Native.Cursor(); ClearConv(); _ = RequestAsync(TranslateMode.Translate, null); }
     }
 
     private void ScheduleProbe(IntPtr hwnd, WpfPoint pt)
@@ -570,7 +679,8 @@ public sealed class AppOrchestrator : IDisposable
         var action = _selectionPolicy.Observe(text, _settings.Mode);
         if (action == SelectionAction.Ignore) return;
         if (action == SelectionAction.TooLong) { ShowNotice("选中文字超过 6000 字符，请缩小选区。", pt); return; }
-        _selectedText = text.Trim(); _selectedImage = null; _anchor = pt; ClearConv();
+        _replaceTargetHwnd = owner;
+        PrepareSourceText(text, true); _selectedImage = null; _anchor = pt; ClearConv();
         if (action == SelectionAction.Translate) await RequestAsync(TranslateMode.Translate, null);
         else
         {
@@ -595,7 +705,8 @@ public sealed class AppOrchestrator : IDisposable
         if (text.Length == 0) { try { text = await Win32Native.TryCopySelectionAsync(fg); } catch (Exception e) { ShowNotice(e.Message, pt); return; } }
         if (_disposed || ver != _selVersion) return;
         if (text.Length == 0) { ShowNotice("未能读取当前选区，可先 Ctrl+C 后按剪贴板快捷键，或用屏幕识字。", pt); return; }
-        _selectedText = text; _selectedImage = null; _anchor = pt; ClearConv(); _selectionPolicy.Clear();
+        _replaceTargetHwnd = fg;
+        PrepareSourceText(text, true); _selectedImage = null; _anchor = pt; ClearConv(); _selectionPolicy.Clear();
         await RequestAsync(TranslateMode.Translate, null);
     }
 
@@ -606,7 +717,8 @@ public sealed class AppOrchestrator : IDisposable
         try { if (WpfClipboard.ContainsText()) text = WpfClipboard.GetText().Trim(); } catch { }
         if (text.Length == 0) { ShowNotice("剪贴板中没有文字，请先复制后再按快捷键。", Win32Native.Cursor()); return; }
         if (text.Length > 6000) { ShowNotice("剪贴板文字超过 6000 字符，请分段复制。", Win32Native.Cursor()); return; }
-        _selectedText = text; _selectedImage = null; _anchor = Win32Native.Cursor(); ClearConv(); _selectionPolicy.Clear();
+        _replaceTargetHwnd = IntPtr.Zero;
+        PrepareSourceText(text, true); _selectedImage = null; _anchor = Win32Native.Cursor(); ClearConv(); _selectionPolicy.Clear();
         await RequestAsync(TranslateMode.Translate, null);
     }
 
@@ -680,8 +792,10 @@ public sealed class AppOrchestrator : IDisposable
         bool hidden = !Reader.IsVisible;
         if (mode != TranslateMode.Followup)
         {
+            Reader.ClearReasoning();
             Reader.SelectMode(mode);
-            Reader.SetSource(_selectedText);
+            Reader.SetSource(_selectedText, _sourceHealedPdf);
+            Reader.SetCanReplace(Win32Native.CanReplaceTarget(_replaceTargetHwnd));
             if (snap.TransientImage is not null) Reader.SetImage(snap.TransientImage);
         }
         Capsule.Hide();
@@ -749,7 +863,9 @@ public sealed class AppOrchestrator : IDisposable
         var sw = Stopwatch.StartNew();
         var acc = new StringBuilder();
         var pending = new StringBuilder();
-        long lastFlush = 0;
+        var rPending = new StringBuilder();
+        long lastFlush = 0, lastRFlush = 0;
+        bool reasoningStarted = false, reasoningCollapsed = false;
 
         try
         {
@@ -757,16 +873,43 @@ public sealed class AppOrchestrator : IDisposable
                 ? EnsureWeb().StreamAsync(req, cts.Token)
                 : _api.StreamAsync(req, cts.Token);
 
-            await foreach (string piece in stream.ConfigureAwait(true))
+            await foreach (AiStreamChunk chunk in stream.ConfigureAwait(true))
             {
                 if (!isCurrent(id)) break;
+                if (chunk.Kind == StreamKind.Reasoning)
+                {
+                    if (!reasoningStarted)
+                    {
+                        reasoningStarted = true;
+                        Orb.SetStatus("thinking", "深度思考中", 0);
+                    }
+                    rPending.Append(chunk.Delta);
+                    if (sw.ElapsedMilliseconds - lastRFlush >= 65)
+                    {
+                        Reader.AppendReasoning(rPending.ToString(), sw.Elapsed.TotalSeconds);
+                        rPending.Clear();
+                        lastRFlush = sw.ElapsedMilliseconds;
+                    }
+                    continue;
+                }
+
+                if (rPending.Length > 0)
+                {
+                    Reader.AppendReasoning(rPending.ToString(), sw.Elapsed.TotalSeconds);
+                    rPending.Clear();
+                }
+                if (reasoningStarted && !reasoningCollapsed)
+                {
+                    reasoningCollapsed = true;
+                    Reader.CollapseReasoning(sw.Elapsed.TotalSeconds);
+                }
                 if (acc.Length == 0)
                 {
                     Reader.SetAnswer(prefix ?? "");
                     Orb.SetStatus("working", req.Mode == TranslateMode.Polish ? "润色中" : "书写中", 0);
                 }
-                acc.Append(piece);
-                pending.Append(piece);
+                acc.Append(chunk.Delta);
+                pending.Append(chunk.Delta);
                 if (sw.ElapsedMilliseconds - lastFlush >= 65)
                 {
                     Reader.AppendAnswer(pending.ToString());
@@ -775,6 +918,8 @@ public sealed class AppOrchestrator : IDisposable
                 }
             }
             if (!isCurrent(id)) return;
+            if (rPending.Length > 0) Reader.AppendReasoning(rPending.ToString(), sw.Elapsed.TotalSeconds);
+            if (reasoningStarted && !reasoningCollapsed) Reader.CollapseReasoning(sw.Elapsed.TotalSeconds);
             if (pending.Length > 0) Reader.AppendAnswer(pending.ToString());
             onDone(acc.ToString(), sw.Elapsed.TotalSeconds);
         }
@@ -1027,8 +1172,8 @@ public sealed class AppOrchestrator : IDisposable
         finally { if (_ocrStartVer == ver) { _ocrStarting = false; _ocrStartVer = 0; UpdateResident(); } }
     }
 
-    private async Task SubmitOcrTextAsync(string text, string mode) { _selVersion++; _pendingAt = 0; CancelRequest(); _selectedText = text; _selectedImage = null; _anchor = Win32Native.Cursor(); ClearConv(); _selectionPolicy.Clear(); await RequestAsync(mode, null); }
-    private async Task SubmitOcrImageAsync(ImagePayload img) { _selVersion++; _pendingAt = 0; CancelRequest(); _selectedText = img.Label; _selectedImage = img; _anchor = Win32Native.Cursor(); ClearConv(); _selectionPolicy.Clear(); await RequestAsync(img.Action == "translate" ? TranslateMode.Translate : TranslateMode.Explain, null); }
+    private async Task SubmitOcrTextAsync(string text, string mode) { _selVersion++; _pendingAt = 0; CancelRequest(); _replaceTargetHwnd = IntPtr.Zero; PrepareSourceText(text, true); _selectedImage = null; _anchor = Win32Native.Cursor(); ClearConv(); _selectionPolicy.Clear(); await RequestAsync(mode, null); }
+    private async Task SubmitOcrImageAsync(ImagePayload img) { _selVersion++; _pendingAt = 0; CancelRequest(); _replaceTargetHwnd = IntPtr.Zero; _rawSelectedText = img.Label; _selectedText = img.Label; _sourceHealedPdf = false; _selectedImage = img; _anchor = Win32Native.Cursor(); ClearConv(); _selectionPolicy.Clear(); await RequestAsync(img.Action == "translate" ? TranslateMode.Translate : TranslateMode.Explain, null); }
 
     private void ShowNotice(string text, WpfPoint pt)
     {

@@ -7,9 +7,13 @@ public sealed record AiRequest(
     IReadOnlyList<Dictionary<string, string>>? History = null,
     string TermReference = "");
 
+public enum StreamKind { Content, Reasoning }
+
+public sealed record AiStreamChunk(StreamKind Kind, string Delta);
+
 public interface IAiProvider
 {
-    IAsyncEnumerable<string> StreamAsync(AiRequest request, CancellationToken ct);
+    IAsyncEnumerable<AiStreamChunk> StreamAsync(AiRequest request, CancellationToken ct);
 }
 
 public sealed record SpeechVoiceInfo(string Name, string Language);

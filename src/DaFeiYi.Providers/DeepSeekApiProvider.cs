@@ -134,7 +134,7 @@ public sealed class DeepSeekApiProvider : IAiProvider
         return JsonSerializer.Serialize(body);
     }
 
-    public static (string Delta, string? FinishReason) ParseSsePayload(string data)
+    public static (string Content, string Reasoning, string? FinishReason) ParseSsePayload(string data)
     {
         try
         {
@@ -143,17 +143,23 @@ public sealed class DeepSeekApiProvider : IAiProvider
             if (root.TryGetProperty("error", out _))
                 throw new InvalidDataException("服务在生成过程中返回错误，请稍后重试。");
             if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
-                return ("", null);
+                return ("", "", null);
 
             var first = choices[0];
-            string delta = "";
-            if (first.TryGetProperty("delta", out var d) && d.ValueKind == JsonValueKind.Object
-                && d.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String)
-                delta = c.GetString() ?? "";
+            string content = "", reasoning = "";
+            if (first.TryGetProperty("delta", out var d) && d.ValueKind == JsonValueKind.Object)
+            {
+                if (d.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String)
+                    content = c.GetString() ?? "";
+                if (d.TryGetProperty("reasoning_content", out var rc) && rc.ValueKind == JsonValueKind.String)
+                    reasoning = rc.GetString() ?? "";
+                else if (d.TryGetProperty("reasoning", out var r) && r.ValueKind == JsonValueKind.String)
+                    reasoning = r.GetString() ?? "";
+            }
 
             string? reason = first.TryGetProperty("finish_reason", out var fr) && fr.ValueKind == JsonValueKind.String
                 ? fr.GetString() : null;
-            return (delta, reason);
+            return (content, reasoning, reason);
         }
         catch (InvalidDataException) { throw; }
         catch (Exception e) { throw new InvalidDataException("流式数据格式无法识别，请检查接口兼容性。", e); }
@@ -165,7 +171,7 @@ public sealed class DeepSeekApiProvider : IAiProvider
         if (reason == "content_filter") throw new InvalidDataException("服务中断了此次生成，返回内容可能不完整。");
     }
 
-    public async IAsyncEnumerable<string> StreamAsync(AiRequest req, [EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<AiStreamChunk> StreamAsync(AiRequest req, [EnumeratorCancellation] CancellationToken ct)
     {
         var s = req.Settings;
         if (string.IsNullOrWhiteSpace(s.ApiKey)) throw new ArgumentException("请先在「设置 → 连接与模型」填写 API Key。");
@@ -196,9 +202,15 @@ public sealed class DeepSeekApiProvider : IAiProvider
                 string raw = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
                 using var doc = JsonDocument.Parse(raw);
                 var first = doc.RootElement.GetProperty("choices")[0];
-                string answer = first.GetProperty("message").GetProperty("content").GetString() ?? "";
+                var msg = first.GetProperty("message");
+                if (msg.TryGetProperty("reasoning_content", out var rEl) && rEl.ValueKind == JsonValueKind.String)
+                {
+                    string rt = rEl.GetString() ?? "";
+                    if (rt.Length > 0) yield return new AiStreamChunk(StreamKind.Reasoning, rt);
+                }
+                string answer = msg.GetProperty("content").GetString() ?? "";
                 if (string.IsNullOrWhiteSpace(answer)) throw new InvalidDataException("服务未返回有效内容。");
-                yield return answer;
+                yield return new AiStreamChunk(StreamKind.Content, answer);
                 if (first.TryGetProperty("finish_reason", out var fr) && fr.ValueKind == JsonValueKind.String)
                     CheckFinishReason(fr.GetString());
                 yield break;
@@ -223,8 +235,9 @@ public sealed class DeepSeekApiProvider : IAiProvider
                     string payload = frame.ToString().Trim();
                     frame.Clear();
                     if (payload == "[DONE]") { done = true; break; }
-                    var (delta, reason) = ParseSsePayload(payload);
-                    if (delta.Length > 0) { gotText = true; yield return delta; }
+                    var (content, reasoning, reason) = ParseSsePayload(payload);
+                    if (reasoning.Length > 0) yield return new AiStreamChunk(StreamKind.Reasoning, reasoning);
+                    if (content.Length > 0) { gotText = true; yield return new AiStreamChunk(StreamKind.Content, content); }
                     CheckFinishReason(reason);
                 }
                 else if (line.StartsWith("data:", StringComparison.Ordinal))
