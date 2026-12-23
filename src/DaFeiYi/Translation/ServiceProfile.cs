@@ -5,7 +5,8 @@ namespace LightTranslate {
     internal static class ServiceProfile {
         internal static bool SupportsThinking(string model) { return model=="deepseek-flash" || (model??"").StartsWith("deepseek-v4",StringComparison.OrdinalIgnoreCase); }
         internal static string Label(Settings s) { return s.Service=="web"?"DeepSeek 官网 · "+(s.Thinking?"深度思考":"快速回答"):"DeepSeek API · "+s.Model+(SupportsThinking(s.Model)?(s.Thinking?" · 深度思考":" · 标准"):""); }
-        internal static string WebPrompt(Settings s,string text,string mode,List<Dictionary<string,string>> conversation=null) {
+        internal static string WebPrompt(Settings s,string text,string mode,List<Dictionary<string,string>> conversation=null,ReadingImageBatch readingBatch=null) {
+            if(s.ReadingContext!=null) return ReadingTransport.WebPrompt(s,text,readingBatch);
             if(string.IsNullOrWhiteSpace(text)||text.Length>6000) throw new ArgumentException("请选择 1–6000 字符的文字。");
             if(mode=="followup") {
                 if(conversation==null||conversation.Count==0) throw new ArgumentException("请先完成一次翻译或解释。");

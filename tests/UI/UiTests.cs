@@ -282,6 +282,31 @@ namespace LightTranslate {
                         Assert(server.Request.Contains("original phrase") && server.Request.Contains("first answer") && server.Request.Contains("为什么"),"context missing");
                     }
                 });
+                await Check("selection history persists all followups and resumes after restart", async delegate {
+                    string path=Path.Combine(folder,"conversation-history.dat"); if(File.Exists(path)) File.Delete(path);
+                    var options=new Settings { Service="web" }; AppController c=new AppController(options,true,path);
+                    int calls=0;
+                    try {
+                        c.WebStreamer=delegate(Settings settings,string input,string mode,System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,string>> context,Action<string> receive,System.Threading.CancellationToken token) { calls++; receive(calls==1?"First translation":calls==2?"First followup answer":"Second followup answer"); return Task.FromResult(0); };
+                        await c.AcceptSelection("Original history passage",new Point(420,240)); await c.RequestAsync("translate",null);
+                        await c.RequestAsync("followup","Why does it work?"); await c.RequestAsync("followup","Give an example.");
+                        Assert(c.RecentResults.Count==1,"followups created unrelated records");
+                        c.Dispose(); c=new AppController(options,true,path);
+                        c.RestoreRecent(c.RecentResults[0]);
+                        Assert(c.Popup.AnswerText.Contains("First translation")&&c.Popup.AnswerText.Contains("Why does it work?")&&c.Popup.AnswerText.Contains("First followup answer")&&c.Popup.AnswerText.Contains("Give an example.")&&c.Popup.AnswerText.Contains("Second followup answer"),"history lost followup transcript after restart");
+                        c.Popup.ShowRecent(); var label=((MenuItem)c.Popup.HistoryMenu.Items[1]).Header as TextBlock;
+                        Assert(label!=null&&label.Text.Contains("2"),"history entry does not show followup count"); c.Popup.HistoryMenu.IsOpen=false;
+                        c.WebStreamer=delegate(Settings settings,string input,string mode,System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,string>> context,Action<string> receive,System.Threading.CancellationToken token) {
+                            Assert(context.Count==7&&context[3]["content"]=="Why does it work?"&&context[6]["content"]=="Second followup answer","restored model context lost earlier turns"); receive("Resumed answer"); return Task.FromResult(0);
+                        };
+                        await c.RequestAsync("followup","Continue after restart.");
+                        Assert(c.Popup.AnswerText.Contains("Resumed answer")&&c.Popup.AnswerText.Contains("First translation"),"resumed result hides earlier turns");
+                        Capture(c.Popup,Path.Combine(folder,"conversation-history.png"));
+                        c.WebStreamer=delegate { throw new InvalidOperationException("History failure fixture"); };
+                        await c.RequestAsync("followup","Failed question"); c.RestoreRecent(c.RecentResults[0]);
+                        Assert(!c.Popup.AnswerText.Contains("Failed question")&&c.Popup.AnswerText.Contains("Resumed answer"),"failed request polluted saved history");
+                    } finally { c.Dispose(); if(File.Exists(path)) File.Delete(path); }
+                });
                 await Check("popup wraps long source and shows Markdown", async delegate {
                     controller.Popup.SetSource("Spin–orbit torque induced switching in perpendicular magnetic nanodots.");
                     controller.Popup.SelectMode("explain");
@@ -291,7 +316,8 @@ namespace LightTranslate {
                     Assert(controller.Popup.ActualWidth>=350 && controller.Popup.ActualHeight>=300,"layout collapsed");
                 });
                 await Check("default popup is compact", async delegate {
-                    await Task.Delay(30); Assert(controller.Popup.Width<=410 && controller.Popup.Height<=440,"popup still oversized");
+                    // Compact content fitting is capped at 470; the initial empty window is 440.
+                    await Task.Delay(30); Assert(controller.Popup.Width<=410 && controller.Popup.Height<=470,"popup still oversized");
                 });
                 await Check("long answer scrolls with compact scrollbar", async delegate {
                     string previous=controller.Popup.AnswerText;

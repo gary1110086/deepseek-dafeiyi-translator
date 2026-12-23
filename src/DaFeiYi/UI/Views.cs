@@ -64,7 +64,7 @@ namespace LightTranslate {
             if(!string.IsNullOrEmpty(hint)) { var note=Text(ProductLanguage.T(hint),11,"#8690A3"); note.Margin=new Thickness(0,6,0,0); stack.Children.Add(note); } return stack;
         }
     }
-    public class PopupView: Window {
+    public partial class PopupView: Window {
         public string AnswerText="";
         public bool Pinned; public string CurrentMode="translate";
         string sourceValue="";
@@ -138,13 +138,16 @@ namespace LightTranslate {
             var statusContent=new StackPanel(); statusContent.Children.Add(status); recovery=new StackPanel { Orientation=Orientation.Horizontal,Visibility=Visibility.Collapsed,Margin=new Thickness(0,7,0,0) };
             recoverWebsite=Ui.Button("检查官网 / 登录",delegate { if(WebsiteRecoveryRequested!=null) WebsiteRecoveryRequested(); },false); recoverWebsite.FontSize=11; recovery.Children.Add(recoverWebsite);
             var retryRequest=Ui.Button("重试这次请求",delegate { if(RetryRequested!=null) RetryRequested(); },true); retryRequest.FontSize=11; retryRequest.Margin=new Thickness(7,0,0,0); recovery.Children.Add(retryRequest); statusContent.Children.Add(recovery); statusRow.Children.Add(statusContent);
+            InitializeSpeech(resultTools,statusContent);
             trigger=Ui.Button("点击模式",delegate { if(TriggerModeRequested!=null) TriggerModeRequested(); },false); trigger.Padding=new Thickness(7,3,7,3); trigger.FontSize=10; trigger.ToolTip=ProductLanguage.T("点击切换：小按钮 / 自动翻译 / 剪贴板 / 仅陪伴"); Grid.SetColumn(trigger,1); statusRow.Children.Add(trigger); Ui.Row(grid,statusRow,4);
             var followGrid=new Grid(); followGrid.ColumnDefinitions.Add(new ColumnDefinition()); followGrid.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
             follow=new TextBox { ToolTip=ProductLanguage.T("继续追问当前内容，Enter 发送"),MinHeight=33,Padding=new Thickness(9,7,9,7),Text="",Tag=ProductLanguage.T("问问这段…  Enter 发送") }; followGrid.Children.Add(follow);
-            send=Ui.Button("↑",SubmitFollow,true); send.Width=34; send.Padding=new Thickness(0); send.FontSize=17; send.ToolTip=ProductLanguage.T("追问 · Enter"); send.Margin=new Thickness(7,0,0,0); Grid.SetColumn(send,1); followGrid.Children.Add(send); Ui.Row(grid,followGrid,5);
+            InitializeReadingImageInput();
+            send=Ui.Button("↑",SubmitFollow,true); send.Width=34; send.Padding=new Thickness(0); send.FontSize=17; send.ToolTip=ProductLanguage.T("追问 · Enter"); send.Margin=new Thickness(7,0,0,0); Grid.SetColumn(send,1); followGrid.Children.Add(send); Ui.Row(grid,followGrid,6);
+            InitializeReadingStrip(grid);
             follow.KeyDown+=delegate(object sender,KeyEventArgs e) { if(e.Key==Key.Enter && !Keyboard.IsKeyDown(Key.LeftShift)) { SubmitFollow(); e.Handled=true; } };
             KeyDown+=delegate(object sender,KeyEventArgs e) {
-                if(e.Key==Key.Escape && DismissRequested!=null) DismissRequested();
+                if(e.Key==Key.Escape) { e.Handled=true; if((ReadingPreviewEscape==null||!ReadingPreviewEscape())&&DismissRequested!=null) DismissRequested(); }
                 if((Keyboard.Modifiers&ModifierKeys.Control)==0) return;
                 if(e.Key==Key.P) { TogglePin(); e.Handled=true; }
                 if(e.Key==Key.E) { ToggleExpanded(); e.Handled=true; }
@@ -175,7 +178,8 @@ namespace LightTranslate {
             menu.Items.Add(new MenuItem { Header=recentItems.Count==0?"还没有历史记录":"最近 "+recentItems.Count+" 条 · 点选即可重看",IsEnabled=false });
             foreach(var result in recentItems) {
                 var saved=result; string text=saved.Source.Replace('\n',' ').Replace('\r',' '); if(text.Length>28) text=text.Substring(0,28)+"…";
-                DateTime time; string stamp=DateTime.TryParse(saved.CreatedUtc,null,DateTimeStyles.RoundtripKind,out time)?time.ToLocalTime().ToString("MM-dd HH:mm")+"  ":"";
+                DateTime time; string stamp=DateTime.TryParse(saved.UpdatedUtc??saved.CreatedUtc,null,DateTimeStyles.RoundtripKind,out time)?time.ToLocalTime().ToString("MM-dd HH:mm")+"  ":"";
+                if(saved.Turns!=null&&saved.Turns.Count>0) text=(ProductLanguage.Interface=="en"?"Follow-ups ":"追问 ")+saved.Turns.Count+" · "+text;
                 var item=new MenuItem { Header=new TextBlock { Text=stamp+(saved.Mode=="explain"?"解释  ":"翻译  ")+text,MaxWidth=355,TextTrimming=TextTrimming.CharacterEllipsis },ToolTip=new TextBlock { Text=saved.Source,MaxWidth=350,MaxHeight=240,TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.CharacterEllipsis } }; item.Click+=delegate { if(RecentRequested!=null) RecentRequested(saved); }; menu.Items.Add(item);
             }
             menu.Items.Add(new Separator()); var clear=new MenuItem { Header=ProductLanguage.T("清空历史记录"),IsEnabled=recentItems.Count>0 };
@@ -187,10 +191,16 @@ namespace LightTranslate {
             if(IsExpanded || customSize || busy) return;
             var formatted=new FormattedText(AnswerText,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,new Typeface(answer.FontFamily,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal),ReadingFontSize,Brushes.Black,VisualTreeHelper.GetDpi(this).PixelsPerDip);
             formatted.MaxTextWidth=Math.Max(250,Width-62); formatted.LineHeight=ReadingFontSize*ReadingLineSpacing;
-            Height=Math.Max(330,Math.Min(440,formatted.Height+230));
+            Height=Math.Max(360,Math.Min(470,formatted.Height+264));
         }
-        void SubmitFollow() { if(send.IsEnabled && !string.IsNullOrWhiteSpace(follow.Text) && FollowRequested!=null) { string q=follow.Text.Trim(); follow.Clear(); FollowRequested(q); } }
-        internal void SetImage(ImageRequest image) { sourcePreview.Visibility=image==null?Visibility.Collapsed:Visibility.Visible; sourcePreview.Source=null; if(image!=null) using(var stream=new System.IO.MemoryStream(image.Png)) { var b=new System.Windows.Media.Imaging.BitmapImage(); b.BeginInit(); b.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; b.StreamSource=stream; b.EndInit(); sourcePreview.Source=b; } }
+        void SubmitFollow() {
+            if(!send.IsEnabled||string.IsNullOrWhiteSpace(follow.Text)||FollowRequested==null) return;
+            string draft=follow.Text,q=draft.Trim(); FollowRequested(q);
+            // Rejected questions stay editable. An accepted request enters busy state synchronously.
+            if(busy&&follow.Text==draft) follow.Clear();
+        }
+        internal void RestoreFollowQuestion(string question) { if(string.IsNullOrWhiteSpace(follow.Text)&&!string.IsNullOrWhiteSpace(question)) follow.Text=question; }
+        internal void SetImage(ImageRequest image) { StopSpeech(); sourcePreview.Visibility=image==null?Visibility.Collapsed:Visibility.Visible; sourcePreview.Source=null; if(image!=null) using(var stream=new System.IO.MemoryStream(image.Png)) { var b=new System.Windows.Media.Imaging.BitmapImage(); b.BeginInit(); b.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; b.StreamSource=stream; b.EndInit(); sourcePreview.Source=b; } }
         public void SetSource(string text) { SetImage(null); if(sourceValue!=text) { sourceExpanded=false; sourceScroll.MaxHeight=42; } sourceValue=text??""; RenderSource(); }
         void RenderSource() { source.Text=sourceValue; source.FontSize=Math.Max(11,ReadingFontSize-2); lookup.Decorate(source.Inlines,OnTerm); int matches=lookup.Find(sourceValue).Count; termHint.Text=ProductLanguage.T(matches>0?"选中原文 · 下划线可看收藏":"选中原文"); }
         void OnTerm(TermEntry entry) { if(TermClicked!=null) TermClicked(entry); }
@@ -220,7 +230,7 @@ namespace LightTranslate {
             var settingsItem=new MenuItem { Header=ProductLanguage.T("管理连接…"),Icon=MenuIcons.Create("settings") }; settingsItem.Click+=delegate { if(SettingsRequested!=null) SettingsRequested(); }; menu.Items.Add(settingsItem);
             menu.PlacementTarget=serviceButton; menu.IsOpen=true;
         }
-        public void SetBusy(bool isBusy,string message) { busy=isBusy; status.Text=ProductLanguage.T(message); send.IsEnabled=!busy; copy.IsEnabled=!busy; favorite.IsEnabled=!busy; if(busy && !IsExpanded) Height=Math.Max(360,Height); if(!busy) FitContent(); }
+        public void SetBusy(bool isBusy,string message) { if(isBusy) StopSpeech(); busy=isBusy; status.Text=ProductLanguage.T(message); send.IsEnabled=!busy; copy.IsEnabled=!busy; favorite.IsEnabled=!busy; if(busy && !IsExpanded) Height=Math.Max(360,Height); if(!busy) FitContent(); }
         internal void SetRecovery(bool visible,bool website) { recovery.Visibility=visible?Visibility.Visible:Visibility.Collapsed; recoverWebsite.Visibility=website?Visibility.Visible:Visibility.Collapsed; }
         public void SelectMode(string mode) {
             CurrentMode=mode; bool t=mode=="translate";
@@ -229,7 +239,7 @@ namespace LightTranslate {
         }
         public void SetAnswer(string text) {
             string next=text??""; double offset=busy&&AnswerText.Length>0&&next.StartsWith(AnswerText,StringComparison.Ordinal)?answer.VerticalOffset:0;
-            AnswerText=next;
+            if(readingAnswer&&AnswerText!=next) StopSpeech(); AnswerText=next;
             RenderAnswer(offset);
             if(!busy) FitContent();
         }
@@ -240,19 +250,21 @@ namespace LightTranslate {
     }
     public class ChipView: Window {
         public event Action<string> Requested;
+        public event Action JoinRequested;
         Border surface,grip; bool pressed; Point origin; Rect initial;
         internal bool Interacting { get { return pressed; } }
         internal Point DragPoint { get { return grip.PointToScreen(new Point(grip.ActualWidth/2,grip.ActualHeight/2)); } }
         internal Rect HoverBounds { get { var point=surface.PointToScreen(new Point()); var dpi=VisualTreeHelper.GetDpi(this); return new Rect(point.X,point.Y,surface.ActualWidth*dpi.DpiScaleX,surface.ActualHeight*dpi.DpiScaleY); } }
         public ChipView() {
-            Width=166; Height=62; ShowInTaskbar=false; Topmost=true; ShowActivated=false; Title=ProductLanguage.T("大肥译 · 划词");
+            Width=217; Height=62; ShowInTaskbar=false; Topmost=true; ShowActivated=false; Title=ProductLanguage.T("大肥译 · 划词");
             WindowStyle=WindowStyle.None; ResizeMode=ResizeMode.NoResize; AllowsTransparency=true; Background=Brushes.Transparent;
             SourceInitialized+=delegate { Native.MakeNonActivating(this); };
             var stack=new StackPanel { Orientation=Orientation.Horizontal };
             grip=new Border { Width=26,Height=34,Cursor=Cursors.SizeAll,Background=Brushes.Transparent,ToolTip=ProductLanguage.T("按住这里移动 · Esc 收起"),Child=new TextBlock { Text="⠿",FontSize=18,Foreground=Ui.Brush("#9DAFC7"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false } }; stack.Children.Add(grip);
             var t=Ui.Button("翻译",delegate { if(Requested!=null) Requested("translate"); },true); t.ToolTip=ProductLanguage.T("翻译选中文字");
             var explanationButton=Ui.Button("解释",delegate { if(Requested!=null) Requested("explain"); },false); explanationButton.ToolTip=ProductLanguage.T("解释选中文字"); explanationButton.Margin=new Thickness(3,0,0,0);
-            foreach(var b in new[]{t,explanationButton}) { b.Width=48; b.Height=32; b.Padding=new Thickness(0); b.FontSize=12; b.VerticalAlignment=VerticalAlignment.Center; stack.Children.Add(b); }
+            var join=Ui.Button("加入",delegate { if(JoinRequested!=null) JoinRequested(); },false); join.Margin=new Thickness(3,0,0,0); join.ToolTip=ProductLanguage.T("加入阅读对话；不会立即发送");
+            foreach(var b in new[]{t,explanationButton,join}) { b.Width=48; b.Height=32; b.Padding=new Thickness(0); b.FontSize=12; b.VerticalAlignment=VerticalAlignment.Center; stack.Children.Add(b); }
             surface=new Border { Background=Ui.Brush("#17263E"),BorderBrush=Ui.Brush("#42607D"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(13),Margin=new Thickness(10),Padding=new Thickness(4,3,5,3),Child=stack,Effect=new DropShadowEffect { BlurRadius=12,ShadowDepth=2,Opacity=0.2 } }; Content=surface;
             grip.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e) { origin=Native.Cursor(); initial=Native.Bounds(this); pressed=true; grip.CaptureMouse(); e.Handled=true; };
             grip.MouseMove+=delegate(object sender,MouseEventArgs e) { if(!pressed) return; var delta=Native.Cursor()-origin; Native.MoveWithoutActivation(this,initial.X+delta.X,initial.Y+delta.Y); e.Handled=true; };

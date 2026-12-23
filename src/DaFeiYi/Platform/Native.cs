@@ -19,6 +19,9 @@ namespace LightTranslate {
         [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out RECT rect);
+        [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd,int command);
         [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
@@ -49,6 +52,11 @@ namespace LightTranslate {
             try { using(var a=Process.GetProcessById((int)first)) using(var b=Process.GetProcessById((int)second)) return string.Equals(a.MainModule.FileName,b.MainModule.FileName,StringComparison.OrdinalIgnoreCase); } catch { return false; }
         }
         internal static Rect Bounds(Window window) { RECT r; GetWindowRect(new WindowInteropHelper(window).Handle,out r); return new Rect(r.Left,r.Top,r.Right-r.Left,r.Bottom-r.Top); }
+        internal static void RestoreFloating(Window window) {
+            var hwnd=new WindowInteropHelper(window).Handle;
+            // SW_SHOWNOACTIVATE restores native normal placement without stealing focus.
+            if(hwnd!=IntPtr.Zero&&(IsZoomed(hwnd)||IsIconic(hwnd))) ShowWindow(hwnd,4);
+        }
         internal static void MoveWithoutActivation(Window window,double x,double y) { SetWindowPos(new WindowInteropHelper(window).Handle,IntPtr.Zero,(int)x,(int)y,0,0,0x0001|0x0004|0x0010); }
         internal static void MakeNonActivating(Window window) { var hwnd=new WindowInteropHelper(window).Handle; SetWindowLong(hwnd,-20,GetWindowLong(hwnd,-20)|0x08000000); }
         internal static async Task TestClick(Point point) {
@@ -59,6 +67,9 @@ namespace LightTranslate {
         internal static void SetBounds(Window window,Rect bounds) { SetWindowPos(new WindowInteropHelper(window).Handle,new IntPtr(-1),(int)bounds.X,(int)bounds.Y,(int)bounds.Width,(int)bounds.Height,0x0040); }
         internal static void Clamp(Window window) {
             var hwnd=new WindowInteropHelper(window).Handle; RECT rect; if(hwnd==IntPtr.Zero || !GetWindowRect(hwnd,out rect)) return;
+            // Moving/resizing a maximized HWND can desynchronize WPF's WindowState
+            // from the native maximize flag. Windows already bounds maximized windows.
+            if(window.WindowState!=WindowState.Normal||IsZoomed(hwnd)) return;
             var monitor=MonitorFromPoint(new POINT { X=(rect.Left+rect.Right)/2,Y=(rect.Top+rect.Bottom)/2 },2);
             var info=new MONITORINFO { Size=Marshal.SizeOf(typeof(MONITORINFO)) }; if(!GetMonitorInfo(monitor,ref info)) return;
             int width=Math.Min(rect.Right-rect.Left,info.Work.Right-info.Work.Left-24),height=Math.Min(rect.Bottom-rect.Top,info.Work.Bottom-info.Work.Top-24);

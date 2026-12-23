@@ -25,7 +25,7 @@ namespace LightTranslate {
   static readonly string[] ProgramFiles={"轻译.exe","轻译.exe.config","setup.ps1","update-install.ps1","README.md","README.en.md","LICENSE","THIRD_PARTY_NOTICES.md","SECURITY.md","安装到桌面.cmd","安装并开机启动.cmd","distribution-manifest.json"};
   internal static bool AllowedFile(string relative) {
    if(string.IsNullOrEmpty(relative)||relative.Contains("\\")||relative.StartsWith("/")||relative.Split('/').Any(x=>x==".."||x=="."||x.Length==0)||relative.Contains(":")) return false;
-   string file=Path.GetFileName(relative); if(new[]{"settings.json","history.dat","terms.dat"}.Contains(file,StringComparer.OrdinalIgnoreCase)) return false;
+   string file=Path.GetFileName(relative); if(new[]{"settings.json","history.dat","terms.dat","reading-dialogs.dat","website-session.dat","website-session.dat.bak"}.Contains(file,StringComparer.OrdinalIgnoreCase)) return false;
    return ProgramFiles.Contains(relative,StringComparer.OrdinalIgnoreCase)||(!relative.Contains("/")&&relative.EndsWith(".dll",StringComparison.OrdinalIgnoreCase))||relative.StartsWith("Assets/",StringComparison.Ordinal)||relative.StartsWith("Libraries/",StringComparison.Ordinal);
   }
   internal static string Hash(string path) { using(var hash=SHA256.Create()) using(var file=File.OpenRead(path)) return BitConverter.ToString(hash.ComputeHash(file)).Replace("-","").ToLowerInvariant(); }

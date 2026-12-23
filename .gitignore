@@ -7,6 +7,10 @@ settings-*.json
 runtime-settings.json
 history.dat
 terms.dat
+reading-dialogs.dat
+reading-dialogs.dat.*
+website-session.dat
+website-session.dat.bak
 DeepSeekWebProfile/
 backgrounds/
 cookies*.json
@@ -24,6 +28,7 @@ bin/
 obj/
 work/
 outputs/
+artifacts/
 验证报告/
 test-web-profile/
 Thumbs.db

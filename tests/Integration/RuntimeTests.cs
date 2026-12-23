@@ -18,6 +18,9 @@ namespace LightTranslate {
                         var s=new Settings(); s.ApiKey="runtime-test-key"; s.BaseUrl=server.Url;
                         s.OnboardingSeen=true; controller=new AppController(s,false,null,null,Path.Combine(folder,"runtime-settings.json"));
                         controller.SettingsSavePath=Path.Combine(folder,"runtime-settings.json");
+                        var storePath=typeof(ReadingStore).GetField("path",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+                        if(storePath.GetValue(controller.SavedReading)!=null) throw new Exception("runtime test accessed a persisted reading library");
+                        report.AppendLine("PASS native runtime uses an isolated in-memory reading library");
                         if(!controller.ShortcutsReady) throw new Exception("global shortcuts not registered"); report.AppendLine("PASS native tray and global hotkeys initialized");
                         process=Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName,"--fixture \""+info+"\"") { UseShellExecute=false });
                         for(int i=0;i<60&&!File.Exists(info);i++) await Task.Delay(100);
@@ -39,7 +42,14 @@ namespace LightTranslate {
                             if(stored.OrbX!=(int)orbBounds.X||stored.OrbY!=(int)orbBounds.Y) throw new Exception("resident native drag failed to persist position");
                             report.AppendLine("PASS native resident drag preserves external focus, avoids selection replay and saves position");
                         } finally { controller.Reader=residentReader; }
-                        await Native.TestDrag(hwnd,new Point(x+9,y+17),new Point(x+240,y+17));
+                        // Use the rendered text line, not fixed offsets into the padded editor.
+                        // Theme padding and desktop DPI change where the first glyph actually sits.
+                        var edit=System.Windows.Automation.AutomationElement.FromHandle(hwnd).FindFirst(System.Windows.Automation.TreeScope.Descendants,new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ControlTypeProperty,System.Windows.Automation.ControlType.Edit));
+                        var pattern=(System.Windows.Automation.TextPattern)edit.GetCurrentPattern(System.Windows.Automation.TextPattern.Pattern);
+                        var line=pattern.DocumentRange.GetBoundingRectangles();
+                        if(line.Length==0) throw new Exception("fixture text has no rendered bounds");
+                        x=line[0].Left; y=line[0].Top+line[0].Height/2-17;
+                        await Native.TestDrag(hwnd,new Point(x+1,y+17),new Point(x+240,y+17));
                         for(int i=0;i<45&&!controller.Chip.IsVisible;i++) await Task.Delay(100);
                         if(!controller.Chip.IsVisible) {
                             var diagnostic=await SelectionService.ReadAsync(hwnd,new Point(x+240,y+17));

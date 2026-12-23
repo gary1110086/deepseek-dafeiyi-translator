@@ -74,6 +74,7 @@ namespace LightTranslate {
         public string VisionModel="deepseek-flash";
         public string InterfaceLanguage="zh-CN",TargetLanguage="zh-CN"; public bool OnboardingSeen=false;
         internal ImageRequest Image;
+        internal ReadingSnapshot ReadingContext;
         public string TranslatePrompt="将选中的文字忠实、自然地翻译成简体中文，保留原意、专业术语和公式。短语或单词给出适合当前语境的含义；长段落只给译文，不添加总结。不确定的术语可以保留英文。";
         public string ExplainPrompt="用简体中文解释选中文字：先说它是什么意思，再解释必要的背景和原理。遇到物理、电子或数学术语，保留英文术语，用直觉和一个简短例子帮助理解；必要时解释符号，不凭空补充缺失的上下文。回答简洁，适合阅读时快速理解。";
         public int AutoDelay=450;
@@ -87,6 +88,7 @@ namespace LightTranslate {
         public string BackgroundTheme="thinking",BackgroundPath="";
         public int BackgroundStrength=80;
         public int ReadingFontSize=14; public double ReadingLineSpacing=23.0/14.0; public bool UseTermPreferences=true;
+        public string SpeechVoice=""; public int SpeechRate=0;
         public string LastWarning="";
         public static string DefaultPath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LightTranslate","settings.json"); } }
         public Settings Copy() { return (Settings)MemberwiseClone(); }
@@ -101,6 +103,7 @@ namespace LightTranslate {
                 {"petSize",Math.Max(144,Math.Min(208,PetSize))},{"reducedMotion",ReducedMotion},{"edgeHide",EdgeHide},{"hideIdleCaption",HideIdleCaption},
                 {"backgroundTheme",BackgroundTheme},{"backgroundPath",BackgroundPath},{"backgroundStrength",Math.Max(30,Math.Min(100,BackgroundStrength))},
                 {"readingFontSize",Math.Max(12,Math.Min(20,ReadingFontSize))},{"readingLineSpacing",Math.Max(1.4,Math.Min(2.0,ReadingLineSpacing))},{"useTermPreferences",UseTermPreferences},
+                {"speechVoice",SpeechVoice??""},{"speechRate",Math.Max(-5,Math.Min(5,SpeechRate))},
                 {"translatePrompt",TranslatePrompt},{"explainPrompt",ExplainPrompt},{"visionModel",VisionModel},{"interfaceLanguage",InterfaceLanguage},{"targetLanguage",TargetLanguage},{"onboardingSeen",OnboardingSeen},
                 {"keyCipher",ApiKey.Length==0?"":Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(ApiKey.Trim()),null,DataProtectionScope.CurrentUser))}
             };
@@ -135,6 +138,8 @@ namespace LightTranslate {
                 if(int.TryParse(Read(d,"readingFontSize","14"),out coordinate)) s.ReadingFontSize=Math.Max(12,Math.Min(20,coordinate));
                 double spacing; if(double.TryParse(Read(d,"readingLineSpacing",""),out spacing)&&!double.IsNaN(spacing)&&!double.IsInfinity(spacing)) s.ReadingLineSpacing=Math.Max(1.4,Math.Min(2.0,spacing));
                 if(bool.TryParse(Read(d,"useTermPreferences","True"),out enabled)) s.UseTermPreferences=enabled;
+                s.SpeechVoice=Read(d,"speechVoice","");
+                if(int.TryParse(Read(d,"speechRate","0"),out coordinate)) s.SpeechRate=Math.Max(-5,Math.Min(5,coordinate));
                 s.TranslatePrompt=Read(d,"translatePrompt",s.TranslatePrompt); s.ExplainPrompt=Read(d,"explainPrompt",s.ExplainPrompt);
                 s.VisionModel=Read(d,"visionModel","deepseek-flash"); if(string.IsNullOrWhiteSpace(s.VisionModel)) s.VisionModel="deepseek-flash";
                 s.InterfaceLanguage=Read(d,"interfaceLanguage","zh-CN")=="en"?"en":"zh-CN";
@@ -164,6 +169,7 @@ namespace LightTranslate {
             return new Uri(url);
         }
         public static string BuildBody(Settings s,string text,string mode,List<Dictionary<string,string>> history) {
+            if(s.ReadingContext!=null) return ReadingTransport.BuildBody(s,text,mode);
             if(string.IsNullOrWhiteSpace(text)) throw new ArgumentException("没有选中文字。");
             if(text.Length>6000) throw new ArgumentException("选中文字超过 6000 字符，请缩小选区。");
             var messages=new List<Dictionary<string,string>>();

@@ -21,6 +21,26 @@ namespace LightTranslate {
             Directory.CreateDirectory(folder); reportPath=Path.Combine(folder,"window-test.txt"); app.Dispatcher.BeginInvoke(new Action(async delegate {
                 var cursor=Native.Cursor(); IDataObject oldClipboard=null; bool clipboardSaved=false; try { oldClipboard=Clipboard.GetDataObject(); clipboardSaved=true; } catch { }
                 try {
+                    await Check("hidden maximized and minimized history popup reopens safely",async delegate {
+                        var c=new AppController(new Settings { ResidentOrb=false },true);
+                        var saved=new CachedResult { Source="Window-state fixture",Answer="Initial answer",Mode="translate",Model="fixture",SystemPrompt="fixture" };
+                        saved.Turns.Add(new ConversationTurn { Question="Saved followup?",Answer="Saved followup answer" });
+                        try {
+                            c.Popup.Pinned=true; c.Popup.ShowActivated=true; c.Popup.Show();
+                            c.Popup.WindowState=WindowState.Maximized; await Task.Delay(60); c.Popup.Hide(); c.Popup.ShowActivated=false;
+                            c.RestoreRecent(saved); await Task.Delay(60);
+                            Assert(c.Popup.IsVisible&&c.Popup.WindowState==WindowState.Normal&&!c.Popup.ShowActivated,"maximized history did not reopen as passive floating window");
+                            Assert(c.Popup.AnswerText.Contains("Saved followup answer"),"window recovery lost conversation");
+                            var handle=new WindowInteropHelper(c.Popup).Handle;
+                            var nativeWindow=System.Windows.Automation.AutomationElement.FromHandle(handle);
+                            var nativePattern=(System.Windows.Automation.WindowPattern)nativeWindow.GetCurrentPattern(System.Windows.Automation.WindowPattern.Pattern);
+                            nativePattern.SetWindowVisualState(System.Windows.Automation.WindowVisualState.Maximized); await Task.Delay(80);
+                            c.Popup.Hide(); c.RestoreRecent(saved); await Task.Delay(80);
+                            Assert(nativePattern.Current.WindowVisualState==System.Windows.Automation.WindowVisualState.Normal,"native maximization survives hidden result recovery");
+                            c.Popup.WindowState=WindowState.Minimized; c.Popup.Hide(); c.RestoreRecent(saved); await Task.Delay(60);
+                            Assert(c.Popup.IsVisible&&c.Popup.WindowState==WindowState.Normal&&!c.Popup.ShowActivated,"minimized result remained inaccessible");
+                        } finally { c.Dispose(); }
+                    });
                     await Check("all trigger modes close unpinned result when foreground changes",async delegate {
                         foreach(string mode in new[]{"button","auto","clipboard","companion"}) { var s=new Settings { Mode=mode,Enabled=false,ResidentOrb=false }; var c=new AppController(s,true); try { IntPtr foreground=new IntPtr(41); c.Foreground=delegate { return foreground; }; c.Popup.SetAnswer("本地阅读结果"); c.Popup.Show(); Poll(c); Assert(c.Popup.IsVisible,"passive result closed as soon as shown"); foreground=new IntPtr(42); Poll(c); Assert(!c.Popup.IsVisible,"focus loss did not close in "+mode); } finally { c.Dispose(); } } await Task.Delay(30);
                     });

@@ -1,4 +1,4 @@
-﻿# DaFeiYi · 大肥译 🐟
+# DaFeiYi · 大肥译 🐟
 
 [Repository layout and build guide](docs/repository-layout.md): feature source lives in `src/DaFeiYi/`, tests in `tests/`, and build/install tools in `scripts/`. Root `build.ps1` and `verify.ps1` remain compatible entry points.
 
@@ -14,7 +14,22 @@ Choose Simplified Chinese or English controls in Settings → Reading (restart a
 
 ![DaFeiYi's reading popup and whale companion on an example desktop](docs/images/desktop-companion.png)
 
+## Local quality update (v1.2.2)
+
+- Rejected questions stay editable. Failed requests or topic saves restore the question for editing and retry.
+- Opening current materials cancels the previous ordinary translation; late answers cannot replace the material question.
+- History retains up to 30 recent whole conversations within a 16 MiB storage budget, removing the oldest entries when needed so restart remains reliable.
+- Packages include Chinese, English and Japanese READMEs, offline guides and showcase images. Regular verification now covers reading dialogs, image ingestion and speech UI.
+
 ## Get started
+
+v1.2.1 adds drag, paste and multi-file previews: drop PNG/JPEG/BMP files into the popup or material window, or paste a screenshot with Ctrl+V in the question box. **Image + → Image file** also selects up to four files at once. Remove unwanted images in the preview, then **Add images** to add the batch together. Cancel keeps prior materials unchanged. Duplicates are skipped; capacity or save failures keep the complete preview for repair and retry. Ordinary text paste still works normally.
+
+**v1.2.1** supports quick questions about text and images. Ordinary selection follow-ups stay with the selected passage. Click **Add text** to combine selected passages deliberately; use **Image +**, file drops or Ctrl+V for images, then confirm **Add images** in the preview. Screenshot selection supports **Use for question**. Adding does not send content; asking sends the current materials and the latest six completed turns.
+
+Materials use readable labels such as **Text 1** and **Image 1**. Questions and answers enter encrypted history automatically, including follow-ups and a content summary of up to 6000 characters; history does not store original images. **Save as topic** is optional and preserves all original materials and completed turns in encrypted local storage. Its suggested name comes from the first question. Reopen saved topics explicitly; startup defaults to a fresh question. **New question** starts fresh. Changing materials resets the active context's turns while completed history remains available.
+
+Local development build **v1.1.4** adds offline read aloud. Click **Read** in the popup to hear the source, or select part of the answer first to hear that selection. Click again to stop. Right-click for the whole answer, installed Windows voices, and Slow / Normal / Fast speed. Voice and speed are saved automatically. Reading uses local speech synthesis without model calls, text uploads or audio files; answer Markdown, link URLs and equations are omitted. Hiding the popup or starting a new request stops playback.
 
 1. Download **DaFeiYi-Windows-x64-v1.1.2.zip** from the [latest release](https://github.com/gary1110086/dafeiyi/releases/latest) and extract the entire archive. The Source archive is for developers.
 2. Run **安装到桌面.cmd** for a desktop shortcut, or **安装并开机启动.cmd** to also start at Windows sign-in. You can also run **轻译.exe** directly.
@@ -72,6 +87,8 @@ System-browser login needs a callback authorization flow or a browser extension 
 
 ### Keep your local data when updating
 
+Selection history now saves the initial result and subsequent follow-ups. Open a history entry to read the complete conversation and continue asking, including after restarting the app. Entries show their follow-up count and support the initial turn plus six follow-ups. Follow-ups that older builds never saved cannot be recovered.
+
 API settings, website sessions, the last 30 history entries, saved terms and imported backgrounds live in `%LOCALAPPDATA%\LightTranslate`, separate from program files. Updates preserve this directory, shortcuts and startup preferences. Checks contact public GitHub without sending personal settings. Downloads are SHA-256 verified, package files are checked against their manifest, and replaced files are backed up.
 
 For the first upgrade from v1.1.0 or earlier, download and fully extract the new package, then run **安装到桌面.cmd** or **安装并开机启动.cmd** directly over the existing installation. No uninstall is required; keep the user data directory. From v1.1.1 onward, future upgrades can run in Settings. Moving to a different computer is a separate migration: Windows-encrypted API credentials and browser sessions are not guaranteed to work across accounts.
@@ -118,8 +135,9 @@ Selection detection depends on whether the source app exposes its selected text.
 **The release contains no developer API key, login session, personal settings, history, saved terms, or custom backgrounds. Everyone uses their own account.**
 
 - Personal data stays locally under `%LOCALAPPDATA%/LightTranslate/`. API keys, history, and saved terms are encrypted using the current Windows user's credentials.
+- Successful website sessions are also encrypted for the current Windows user in `website-session.dat`, outside the browser database. Reopening preserves the session; browser database loss can recover it. Signing out or website rejection clears it. Account passwords are not saved, and server-expired sessions still require authentication.
 - Website sign-in uses a separate WebView2 profile. The app does not read your account password or export cookies; you complete any verification on the website yourself.
-- Text OCR runs locally. Image understanding sends only the crop after you confirm; full-screen images are never uploaded. Image follow-ups resend the current crop and conversation context. The crop stays in session memory; saved history contains its label and answer, without image bytes.
+- Text OCR runs locally. Image understanding sends the confirmed crop, never the full screen. Ordinary image follow-ups resend the crop and context; ordinary history saves its label and answer without image bytes. Current question materials stay in memory until explicitly saved as a topic. Questions, answers and a content summary of up to 6000 characters enter encrypted history without image bytes. Saved topics preserve original materials and completed turns separately in Windows-encrypted reading-dialogs.dat. Asking sends the current materials.
 - Exported connection diagnostics contain only status and WebView2 version, without accounts, cookies, keys, source text or chats.
 - Automatic and clipboard modes send the corresponding text for processing. Choose a mode that fits your workflow; API charges belong to your own account.
 - Website-account mode works through a web session and may need updates when the website changes. A failure does not automatically switch to the paid API.
@@ -141,6 +159,7 @@ Run `verify.ps1` for local verification. These checks use a local mock service a
 Real image connection tests are explicit: `--vision-connect-test <output-directory> web|api`. They send a synthetic shape image; the API test has a small usage charge and is excluded from regular verification.
 
 The real website-account test must be invoked explicitly with `--web-connect-test <output-directory>`. It sends short test questions through your own website account and is not run automatically by the regular verification script.
+Reading dialog UI checks use `--reading-dialog-test <output-directory>` with isolated data and mock services. The explicit `--reading-live-check <output-directory>` sends two generated shapes through the current website account. Exit the existing app first; it does not read personal screenshots or saved reading materials.
 
 ## License
 

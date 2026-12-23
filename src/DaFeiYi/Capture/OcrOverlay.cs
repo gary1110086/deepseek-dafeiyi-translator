@@ -10,6 +10,8 @@ namespace LightTranslate {
         public string SelectedText { get { return preview.Text.Trim(); } }
         public event Action<string,string> Submitted;
         internal event Action<ImageRequest> ImageSubmitted;
+        internal event Action<string> ReadingTextSubmitted;
+        internal event Action<ImageRequest> ReadingImageSubmitted;
         internal bool ImageMode;
         Rect imageArea=Rect.Empty; Image imagePreview; TextBlock previewLabel; Rectangle regionBox; Button translateButton;
         public bool WasSubmitted;
@@ -31,6 +33,7 @@ namespace LightTranslate {
             imagePreview=new Image { Height=125,Stretch=Stretch.Uniform,Margin=new Thickness(0,8,0,4),Visibility=Visibility.Collapsed }; content.Children.Add(imagePreview);
             preview=new TextBox { TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,Height=80,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(0,8,0,10),Padding=new Thickness(9,7,9,7) }; content.Children.Add(preview);
             var actions=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right };
+            var join=Ui.Button("用于提问",JoinReading,false); join.Margin=new Thickness(0,0,7,5); actions.Children.Add(join);
             var reset=Ui.Button("重新选择",delegate { ClearSelection(); },false); reset.Background=Brushes.Transparent; actions.Children.Add(reset);
             var explain=Ui.Button("解释",delegate { Submit("explain"); },false); explain.Margin=new Thickness(6,0,0,0); actions.Children.Add(explain);
             var formula=Ui.Button("解释公式",delegate { SubmitImage("formula"); },false); formula.Margin=new Thickness(6,0,0,0); formula.Visibility=Visibility.Collapsed; actions.Children.Add(formula);
@@ -93,6 +96,19 @@ namespace LightTranslate {
         void SubmitImage(string action) {
             if(!ImageMode||imageArea.IsEmpty) return;
             try { if(preview.Text.Length>3000) throw new ArgumentException("补充问题超过 3000 字符，请缩短。"); var image=ImageRequest.Crop(frame,imageArea,action,preview.Text); WasSubmitted=true; Close(); if(ImageSubmitted!=null) ImageSubmitted(image); } catch(Exception e) { hint.Text=e.Message; }
+        }
+        void JoinReading() {
+            try {
+                if(ImageMode) {
+                    if(imageArea.IsEmpty) return;
+                    var image=ImageRequest.Crop(frame,imageArea,"explain",preview.Text);
+                    WasSubmitted=true; Close(); if(ReadingImageSubmitted!=null) ReadingImageSubmitted(image);
+                } else {
+                    string text=SelectedText; if(text.Length==0) return;
+                    if(text.Length>ReadingStore.MaxTextChars) throw new ArgumentException("阅读文字合计最多 24000 字符。");
+                    WasSubmitted=true; Close(); if(ReadingTextSubmitted!=null) ReadingTextSubmitted(text);
+                }
+            } catch(Exception e) { hint.Text=e.Message; }
         }
         internal void SelectForTest(Point first,Point last,bool rectangular) { UpdateSelection(first,last,rectangular); }
         internal void EditForTest(string text) { preview.Text=text; }

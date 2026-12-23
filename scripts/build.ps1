@@ -7,6 +7,7 @@ New-Item -ItemType Directory -Force -Path $taskTarget | Out-Null
 $taskReferences = @('System.dll','System.Core.dll','System.Net.Http.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','System.Web.Extensions.dll','System.Security.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Xaml.dll','WPF\WindowsBase.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\UIAutomationClient.dll','WPF\UIAutomationTypes.dll') | ForEach-Object { '/reference:' + (Join-Path $taskFramework $_) }
 $taskReferences += @('System.Runtime.dll','System.Runtime.WindowsRuntime.dll') | ForEach-Object { '/reference:' + (Join-Path $taskFramework $_) }
 $taskReferences += '/reference:' + (Join-Path $taskFramework 'netstandard.dll')
+$taskReferences += '/reference:' + (Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL\System.Speech\v4.0_4.0.0.0__31bf3856ad364e35\System.Speech.dll')
 $taskReferences += @('Windows.Foundation','Windows.Media','Windows.Graphics','Windows.Globalization','Windows.Storage') | ForEach-Object { '/reference:' + (Join-Path $env:WINDIR ('System32\WinMetadata\' + $_ + '.winmd')) }
 $taskLibraries=Get-ChildItem -LiteralPath (Join-Path $taskRepoRoot 'Libraries') -Filter '*.dll'
 $taskReferences += $taskLibraries | ForEach-Object { '/reference:' + $_.FullName }

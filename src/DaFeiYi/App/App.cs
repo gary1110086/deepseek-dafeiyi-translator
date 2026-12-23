@@ -13,12 +13,15 @@ using Forms=System.Windows.Forms;
 namespace LightTranslate {
     public static class Program {
         [STAThread] public static int Main(string[] args) {
+            bool normalStart=args.Length==0||(args.Length==2&&(args[0]=="--startup-receipt"||args[0]=="--reading-live-check"));
+            if(args.Length==2&&args[0]=="--startup-receipt") StartupReceipt.Path=args[1];
             if(args.Length>0 && args[0]=="--self-test") return Tests.Run(args.Length>1?args[1]:"self-test.txt");
             if(args.Length>0 && args[0]=="--update-test") return UpdateTests.Run(args[1]);
             var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
-            if(args.Length==0) ProductLanguage.Interface=Settings.Load(Settings.DefaultPath).InterfaceLanguage;
-            AppController.RequireIsolatedProfile=args.Length>0;
+            if(normalStart) ProductLanguage.Interface=Settings.Load(Settings.DefaultPath).InterfaceLanguage;
+            AppController.RequireIsolatedProfile=!normalStart;
             Ui.Initialize(app);
+            if(args.Length==2&&args[0]=="--reading-live-check") return ReadingLiveCheck.Run(args[1],app);
             if(args.Length>0 && args[0]=="--fixture") { UiTests.Fixture(app,args[1]); return 0; }
             if(args.Length>0 && args[0]=="--ui-test") return UiTests.Run(args[1],app);
             if(args.Length>0 && args[0]=="--runtime-test") return RuntimeTests.Run(args[1],app);
@@ -26,6 +29,10 @@ namespace LightTranslate {
             if(args.Length>0 && args[0]=="--render-test") return RenderTests.Run(args[1],app);
             if(args.Length>0 && args[0]=="--companion-test") return CompanionUiTests.Run(args[1],app);
             if(args.Length>0 && args[0]=="--reading-test") return ReadingUiTests.Run(args[1],app);
+            if(args.Length>0 && args[0]=="--reading-dialog-test") return ReadingUiDialogTests.Run(args[1],app);
+            if(args.Length>0 && args[0]=="--image-ingest-test") return ReadingImageIngestTests.Run(args[1],app);
+            if(args.Length==4 && args[0]=="--image-drag-fixture") return ReadingImageIngestTests.Fixture(app,args[1],new[]{args[2],args[3]});
+            if(args.Length>0 && args[0]=="--speech-ui-test") return SpeechUiTests.Run(args[1],app);
             if(args.Length>0 && args[0]=="--window-test") return WindowUiTests.Run(args[1],app);
             if(args.Length>0 && args[0]=="--product-test") return ProductUiTests.Run(args[1],app);
             if(args.Length>0 && args[0]=="--web-smoke-test") return ProductUiTests.WebSmoke(args[1],app);
@@ -33,6 +40,8 @@ namespace LightTranslate {
             if(args.Length>0 && args[0]=="--web-bridge-test") return WebBridgeTests.Run(args[1],app);
             if(args.Length>0 && args[0]=="--iteration-test") return IterationUiTests.Run(args[1],app);
             if(args.Length>0 && args[0]=="--website-ui-test") return WebsiteUiTests.Run(args[1],app);
+            if(args.Length>0 && args[0]=="--session-persistence-test") return WebsiteSessionProcessTests.Run(args[1]);
+            if(args.Length>0 && args[0]=="--session-worker") return WebsiteSessionProcessTests.Worker(args[1],args[2],app);
             if(args.Length>0 && args[0]=="--vision-connect-test") return VisionLive.Run(args[1],args.Length>2?args[2]:"web",app);
             bool created;
             using(var singleton=new Mutex(true,"Local\\LightTranslate.Desktop.v1",out created)) {
@@ -43,20 +52,26 @@ namespace LightTranslate {
                     MessageBox.Show("操作未完成，请重试。\n"+e.Exception.Message,"大肥译",MessageBoxButton.OK,MessageBoxImage.Information);
                 };
                 try {
+                    var sessionDiagnostics=new WebsiteSessionDiagnostics(DeepSeekWebView.ProfilePath);
+                    sessionDiagnostics.Record("app-start",null,null,"");
+                    app.SessionEnding+=delegate(object sender,SessionEndingCancelEventArgs e) { sessionDiagnostics.Record(e.ReasonSessionEnding==ReasonSessionEnding.Logoff?"system-logoff":"system-shutdown",null,null,""); if(controller!=null) controller.Dispose(); };
                     controller=new AppController(Settings.Load(Settings.DefaultPath),false,SessionCache.DefaultPath);
-                    app.Exit+=delegate { if(controller!=null) controller.Dispose(); };
+                    StartupReceipt.Write(null);
+                    if(!string.IsNullOrEmpty(StartupReceipt.Path)) controller.WebPresenter("");
+                    app.Exit+=delegate { sessionDiagnostics.Record("app-exit",null,null,""); if(controller!=null) controller.Dispose(); };
                     app.Run(); return 0;
                 } catch(Exception e) { MessageBox.Show("大肥译启动失败："+e.Message,"大肥译"); if(controller!=null) controller.Dispose(); return 1; }
             }
         }
     }
-    public class AppController: IDisposable {
+    public partial class AppController: IDisposable {
         public ChipView Chip=new ChipView(); public PopupView Popup=new PopupView();
         public ResidentOrb Orb=new ResidentOrb();
         public bool ShortcutsReady;
         internal static bool RequireIsolatedProfile;
         internal string SettingsSavePath;
         internal Func<IntPtr> Foreground=Native.GetForegroundWindow;
+        internal Func<bool> PopupPointerDown=delegate { return Native.Down(1); };
         internal Func<IntPtr,System.Windows.Point,Task<SelectionResult>> Reader=SelectionService.ReadAsync;
         internal Func<IntPtr,Task<string>> Copier=Native.TryCopySelection;
         internal Func<IntPtr,string> WindowProcessName=Native.ProcessName;
@@ -77,8 +92,10 @@ namespace LightTranslate {
         TermPeek termPeek; InputActionObserver inputActions;
         readonly ChipLifetime chipLifetime=new ChipLifetime(); IntPtr chipOwner; long chipActionAt;
         readonly PopupFocusLifetime popupLifetime=new PopupFocusLifetime(); long popupActionAt;
+        bool popupOutsidePress;
         internal IList<CachedResult> RecentResults { get { return cache.Recent; } }
         CancellationTokenSource request; List<Dictionary<string,string>> history=new List<Dictionary<string,string>>();
+        CachedResult activeConversation;
         ImageRequest selectedImage; string selectionText="";
         string selected { get { return selectionText; } set { selectionText=value; selectedImage=null; } }
         System.Windows.Point anchor=new System.Windows.Point(400,250);
@@ -89,8 +106,8 @@ namespace LightTranslate {
         DispatcherTimer poll; Stopwatch clock=Stopwatch.StartNew();
         bool mouseDown,shiftDown; System.Windows.Point downPoint,lastUpPoint; long lastUpTime=-1000;
         long pendingAt,chipAt; IntPtr pendingWindow,hotkeyHandle; System.Windows.Point pendingPoint; int selectionVersion,pendingVersion;
-        HwndSource hotkeySource; Icon trayIcon;
-        public AppController(Settings s,bool isTesting,string historyPath=null,string termsPath=null,string settingsPath=null) {
+        HwndSource hotkeySource; Icon trayIcon; HotkeyRegistration hotkeys;
+        public AppController(Settings s,bool isTesting,string historyPath=null,string termsPath=null,string settingsPath=null,string readingPath=null) {
             if(!isTesting&&RequireIsolatedProfile&&settingsPath==null) throw new InvalidOperationException("Verification requires an isolated settings path before startup.");
             SettingsSavePath=settingsPath??(isTesting?Path.Combine(Path.GetTempPath(),"DaFeiYi-verification",Guid.NewGuid().ToString("N"),"settings.json"):Settings.DefaultPath);
             settings=s; testing=isTesting; clipboardWatch.Reset(Native.GetClipboardSequenceNumber());
@@ -98,29 +115,33 @@ namespace LightTranslate {
             WebStreamer=StreamWeb;
             cache=new SessionCache(historyPath);
             terms=new TermStore(termsPath??(isTesting||historyPath==null?null:TermStore.DefaultPath));
+            InitializeReading(readingPath??(isTesting||RequireIsolatedProfile?null:ReadingStore.DefaultPath));
             Popup.SetAppearance(settings);
             Popup.SetService(settings); Popup.ServiceRequested+=ChangeService;
             RefreshTermLinks(); terms.Changed+=RefreshTermLinks; Popup.TermClicked+=ShowTerm;
             Popup.ReadingChanged+=delegate(int font,double spacing) { settings.ReadingFontSize=font; settings.ReadingLineSpacing=spacing; if(termBook!=null) termBook.SetReadingStyle(settings); SaveQuietly(); };
-            Popup.IsVisibleChanged+=delegate { if(Popup.IsVisible) { popupLifetime.Start(Foreground()); popupActionAt=inputActions==null?0:inputActions.Sequence; } };
+            Popup.SpeechPreferencesChanged+=delegate(string voice,int rate) { settings.SpeechVoice=voice; settings.SpeechRate=rate; SaveQuietly(); };
+            Popup.IsVisibleChanged+=delegate { if(Popup.IsVisible) { popupOutsidePress=false; popupLifetime.Start(Foreground()); popupActionAt=inputActions==null?0:inputActions.Sequence; } };
             Popup.Activated+=delegate { UpdatePopupVisibility(); };
             Popup.Deactivated+=delegate { if(!disposed&&!Application.Current.Dispatcher.HasShutdownStarted) Application.Current.Dispatcher.BeginInvoke(new Action(UpdatePopupVisibility)); };
             Chip.Requested+=delegate(string mode) { Ignore(RequestAsync(mode,null)); };
+            Chip.JoinRequested+=JoinReadingCurrent;
             Popup.ModeRequested+=delegate(string mode) { Ignore(RequestAsync(mode,null)); };
-            Popup.FollowRequested+=delegate(string text) { Ignore(RequestAsync("followup",text)); };
+            Popup.FollowRequested+=delegate(string text) { Ignore(readingFocused?ReadingAskAsync(text):RequestAsync("followup",text)); };
             Popup.DismissRequested+=Dismiss; Popup.SettingsRequested+=OpenSettings;
             Popup.ScreenRequested+=delegate { Ignore(StartOcr()); };
-            Popup.RetryRequested+=delegate { Ignore(RequestAsync(retrySource==selected?retryMode:Popup.CurrentMode,retrySource==selected?retryQuestion:null,true)); };
+            Popup.RetryRequested+=delegate { Ignore(readingRetry?ReadingAskAsync(readingQuestion):RequestAsync(retrySource==selected?retryMode:Popup.CurrentMode,retrySource==selected?retryQuestion:null,true)); };
             Popup.WebsiteRecoveryRequested+=delegate { WebPresenter(""); };
             Popup.TriggerModeRequested+=delegate {
                 ChangeMode(settings.Mode=="button"?"auto":settings.Mode=="auto"?"clipboard":settings.Mode=="clipboard"?"companion":"button",false);
             };
             Popup.RecentRequested+=RestoreRecent; Popup.SetRecent(cache.Recent); Popup.SetTriggerMode(settings.Mode);
-            Popup.ClearHistoryRequested+=delegate { cache.Clear(); Popup.SetRecent(cache.Recent); Popup.SetBusy(request!=null,cache.LastError.Length>0?cache.LastError:"历史记录已清空"); };
+            Popup.ClearHistoryRequested+=delegate { cache.Clear(); activeConversation=null; Popup.SetRecent(cache.Recent); Popup.SetBusy(request!=null,cache.LastError.Length>0?cache.LastError:"历史记录已清空"); };
             Popup.FavoriteRequested+=CollectTerm; Popup.TermsRequested+=OpenTerms;
             Orb.ScreenRequested+=delegate { Ignore(StartOcr()); };
             Orb.ClipboardRequested+=delegate { Ignore(ClipboardRequest()); };
             Orb.ResultRequested+=OpenResult;
+            Orb.ReadingRequested+=OpenReading;
             Orb.HistoryRequested+=delegate { OpenResult(); Popup.ShowRecent(); }; Orb.TermsRequested+=OpenTerms;
             Orb.SettingsRequested+=OpenSettings;
             Orb.DisableRequested+=delegate { SetResident(false); };
@@ -133,14 +154,12 @@ namespace LightTranslate {
             InstallTray();
             UpdateResident();
             hotkeySource=new HwndSource(new HwndSourceParameters("LightTranslate.Shortcuts") { Width=0,Height=0,WindowStyle=0 }); hotkeyHandle=hotkeySource.Handle; hotkeySource.AddHook(HotkeyHook);
-            bool d=Native.RegisterHotKey(hotkeyHandle,1,0x4000|0x0002|0x0001,0x44);
-            bool v=Native.RegisterHotKey(hotkeyHandle,2,0x4000|0x0002|0x0001,0x56);
-            bool o=Native.RegisterHotKey(hotkeyHandle,3,0x4000|0x0002|0x0001,0x53);
-            ShortcutsReady=d&&v&&o;
+            hotkeys=HotkeyRegistration.Register(delegate(int id,uint key) { return Native.RegisterHotKey(hotkeyHandle,id,0x4000|0x0002|0x0001,key); });
+            ShortcutsReady=hotkeys.Ready;
             poll=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(45) }; poll.Tick+=Poll; poll.Start();
             if(!settings.OnboardingSeen) { settings.OnboardingSeen=true; SaveQuietly(); var welcome=new WelcomeView(OpenSettings,delegate { ChangeMode("companion"); }); welcome.Show(); }
             else if(settings.Mode!="companion"&&((settings.Service=="api"&&settings.ApiKey.Length==0)||settings.LastWarning.Length>0)) { OpenSettings(); Orb.SetStatus("waiting","先在设置中选择连接方式",0); }
-            if(!d||!v||!o) tray.ShowBalloonTip(6000,"大肥译快捷键冲突","Ctrl+Alt+D、V 或 S 被其他程序占用；也可从托盘或浮窗使用对应功能。",Forms.ToolTipIcon.Info);
+            if(hotkeys.Notice.Length>0) tray.ShowBalloonTip(6000,"大肥译快捷键调整",hotkeys.Notice,Forms.ToolTipIcon.Info);
         }
         static void Ignore(Task task) { /* Event tasks catch and surface errors inside their implementation. */ }
         void InstallTray() {
@@ -155,6 +174,7 @@ namespace LightTranslate {
             pauseItem=new Forms.ToolStripMenuItem("暂停自动识别",null,delegate { settings.Enabled=!settings.Enabled; clipboardWatch.Reset(Native.GetClipboardSequenceNumber()); Dismiss(); SaveQuietly(); UpdateTray(); Orb.ApplyPreferences(settings); }); menu.Items.Add(pauseItem);
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("打开结果窗口",null,delegate { OpenResult(); });
+            menu.Items.Add("文字与图片",null,delegate { OpenReading(); });
             var translateClipboard=new Forms.ToolStripMenuItem("翻译剪贴板",null,delegate { Ignore(ClipboardRequest()); }); translateClipboard.ShortcutKeyDisplayString="Ctrl+Alt+V"; menu.Items.Add(translateClipboard);
             var screenshot=new Forms.ToolStripMenuItem("屏幕识字",null,delegate { Ignore(StartOcr()); }); screenshot.ShortcutKeyDisplayString="Ctrl+Alt+S"; menu.Items.Add(screenshot);
             var records=new Forms.ToolStripMenuItem("记录与收藏"); records.DropDownItems.Add("历史记录 · 最近 30 条",null,delegate { OpenResult(); Popup.ShowRecent(); }); records.DropDownItems.Add("术语收藏",null,delegate { OpenTerms(); }); menu.Items.Add(records);
@@ -163,7 +183,7 @@ namespace LightTranslate {
             residentItem=new Forms.ToolStripMenuItem("显示桌面肥鱼",null,delegate { SetResident(!settings.ResidentOrb); }); menu.Items.Add(residentItem);
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("设置…",null,delegate { OpenSettings(); });
-            menu.Items.Add("退出大肥译",null,delegate { Application.Current.Shutdown(); });
+            menu.Items.Add("退出大肥译",null,delegate { Ignore(ExitAsync()); });
             TrayTheme.Apply(menu); tray.ContextMenuStrip=menu; tray.DoubleClick+=delegate { OpenResult(); }; UpdateTray();
         }
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
@@ -215,7 +235,8 @@ namespace LightTranslate {
             if(termBook!=null) { termBook.Activate(); return; }
             selectionVersion++; pendingAt=0; Chip.Hide(); policy.Clear();
             termBook=new TermBook(terms,settings); termBook.OpenRequested+=delegate(TermEntry e) {
-                selectionVersion++; pendingAt=0; CancelRequest(); selected=e.Context.Length==0?e.Term:e.Context; history.Clear();
+                readingRetry=false; Popup.SetRecovery(false,false);
+                selectionVersion++; pendingAt=0; CancelRequest(); selected=e.Context.Length==0?e.Term:e.Context; ClearConversation();
                 history.Add(new Dictionary<string,string>{{"role","system"},{"content",settings.ExplainPrompt}}); history.Add(new Dictionary<string,string>{{"role","user"},{"content",selected}}); history.Add(new Dictionary<string,string>{{"role","assistant"},{"content",e.Explanation}});
                 Popup.SetSource(selected); Popup.SelectMode("explain"); Popup.SetAnswer(e.Explanation+(string.IsNullOrWhiteSpace(e.Note)?"":"\n\n### 我的笔记\n"+e.Note)); Popup.SetBusy(false,"术语收藏 · 本次未请求 API"); ShowPopup(); Native.Place(Popup,Native.Cursor());
             }; termBook.Closed+=delegate { termBook=null; }; termBook.Show(); termBook.Activate();
@@ -242,6 +263,7 @@ namespace LightTranslate {
                 if(next.ReducedMotion==openedSettings.ReducedMotion) next.ReducedMotion=settings.ReducedMotion;
                 if(next.EdgeHide==openedSettings.EdgeHide) next.EdgeHide=settings.EdgeHide; if(next.HideIdleCaption==openedSettings.HideIdleCaption) next.HideIdleCaption=settings.HideIdleCaption;
                 if(next.ReadingFontSize==openedSettings.ReadingFontSize) next.ReadingFontSize=settings.ReadingFontSize; if(next.ReadingLineSpacing==openedSettings.ReadingLineSpacing) next.ReadingLineSpacing=settings.ReadingLineSpacing;
+                if(next.SpeechVoice==openedSettings.SpeechVoice) next.SpeechVoice=settings.SpeechVoice; if(next.SpeechRate==openedSettings.SpeechRate) next.SpeechRate=settings.SpeechRate;
                 next.Save(SettingsSavePath); settings=next; Popup.SetAppearance(settings); Popup.SetService(settings); clipboardWatch.Reset(Native.GetClipboardSequenceNumber()); Dismiss(); UpdateResident(); UpdateTray(); Popup.SetTriggerMode(settings.Mode);
                 if(termBook!=null) termBook.SetReadingStyle(settings);
             });
@@ -250,23 +272,24 @@ namespace LightTranslate {
             settingsWindow.Closed+=delegate { settingsWindow=null; }; settingsWindow.Show(); settingsWindow.Activate();
         }
         IntPtr HotkeyHook(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled) {
-            if(message==0x0312) { handled=true; if(wParam.ToInt32()==1) Ignore(ShortcutSelection()); else if(wParam.ToInt32()==2) Ignore(ClipboardRequest()); else if(wParam.ToInt32()==3) Ignore(StartOcr()); }
+            if(message==0x0312) { handled=true; if(wParam.ToInt32()==1||wParam.ToInt32()==4||wParam.ToInt32()==5) Ignore(ShortcutSelection()); else if(wParam.ToInt32()==2) Ignore(ClipboardRequest()); else if(wParam.ToInt32()==3) Ignore(StartOcr()); }
             return IntPtr.Zero;
         }
         void Poll(object sender,EventArgs args) {
             if(disposed) return;
             PollClipboard();
-            bool left=Native.Down(1),shift=Native.Down(0x10); var point=Native.Cursor(); var window=Native.GetForegroundWindow();
+            bool left=PopupPointerDown(),shift=Native.Down(0x10); var point=Native.Cursor(); var window=Native.GetForegroundWindow();
             bool external=settings.Enabled&&settings.Mode!="companion"&&settings.Mode!="clipboard"&&settingsWindow==null&&OcrWindow==null&&!ocrStarting&&!Orb.Interacting&&!Native.IsOwnWindow(window)&&!Native.IsOwnWindow(Native.RootAt(point));
             bool mouseRelease=gestureOrigins.Mouse(left,window,external),shiftRelease=gestureOrigins.Shift(shift,window,external);
             UpdateChipVisibility();
             UpdatePopupVisibility();
-            if(Native.Down(0x1B) && (Chip.IsVisible||Popup.IsVisible)) Dismiss();
+            bool escape=Native.Down(0x1B),previewEscape=HandleReadingPreviewEscape(escape);
+            if(escape&&!previewEscape && (Chip.IsVisible||Popup.IsVisible)) Dismiss();
             if(!settings.Enabled||settingsWindow!=null||OcrWindow!=null||ocrStarting||Orb.Interacting) { mouseDown=left; shiftDown=shift; pendingAt=0; return; }
             if(settings.Mode=="clipboard"||settings.Mode=="companion") { mouseDown=left; shiftDown=shift; pendingAt=0; return; }
             if(left&&!mouseDown) {
                 downPoint=point;
-                if(external) { selectionVersion++; pendingAt=0; if(!Popup.Pinned) Dismiss(); }
+                if(external) { selectionVersion++; pendingAt=0; if(!Popup.Pinned) HandlePopupAction(2,point); }
             }
             if(mouseRelease) {
                 bool drag=(point-downPoint).Length>3;
@@ -280,15 +303,27 @@ namespace LightTranslate {
         }
         internal void HandleChipAction(int kind,System.Windows.Point point) { if(!Chip.IsVisible) return; if(kind==2&&Native.Bounds(Chip).Contains(point)) return; HideChip(); }
         internal void HandlePopupAction(int kind,System.Windows.Point point) {
-            if(disposed||kind!=2||!Popup.IsVisible||Popup.Pinned) return;
+            if(disposed||kind!=2||!Popup.IsVisible||Popup.Pinned||Popup.SpeechMenuOpen) return;
             if(Native.IsOwnWindow(Native.RootAt(point))) return;
+            if(PopupPointerDown()) { popupOutsidePress=true; return; }
             Dismiss();
         }
         internal void UpdatePopupVisibility() {
-            if(disposed||!Popup.IsVisible) return; IntPtr foreground=Foreground();
+            if(disposed||!Popup.IsVisible||Popup.SpeechMenuOpen) return; IntPtr foreground=Foreground();
+            // An outside left press may become a file drag. Keep its drop target
+            // until release; a completed outside click still dismisses normally.
+            if(PopupPointerDown()) return;
+            if(popupOutsidePress) { popupOutsidePress=false; if(Native.IsOwnWindow(Native.RootAt(Native.Cursor()))) return; if(!Popup.Pinned) { Dismiss(); return; } }
             if(popupLifetime.ShouldHide(foreground,Native.IsOwnWindow(foreground),Popup.Pinned)) Dismiss();
         }
-        void ShowPopup() { popupLifetime.Start(Foreground()); popupActionAt=inputActions==null?0:inputActions.Sequence; Popup.Show(); }
+        void ShowPopup() {
+            // WPF cannot show an inactive hidden window while it is maximized.
+            // Return hidden snapped/minimized results to their floating restore size.
+            bool hidden=!Popup.IsVisible;
+            if(hidden&&Popup.WindowState!=WindowState.Normal) Popup.WindowState=WindowState.Normal;
+            popupOutsidePress=false; popupLifetime.Start(Foreground()); popupActionAt=inputActions==null?0:inputActions.Sequence; Popup.Show();
+            if(hidden) Native.RestoreFloating(Popup);
+        }
         void HideChip() { Chip.Hide(); policy.Clear(); if(request==null) Orb.SetStatus("idle",IdleCaption,0); }
         internal void UpdateChipVisibility() {
             if(!Chip.IsVisible) return; if(Chip.Interacting) { chipLifetime.Start(clock.ElapsedMilliseconds); return; } var point=Native.Cursor(); var bounds=Chip.HoverBounds; bounds.Inflate(8,8);
@@ -305,7 +340,7 @@ namespace LightTranslate {
                 var action=clipboardWatch.Accept(text);
                 if(action==SelectionAction.TooLong) { ShowNotice("剪贴板文字超过 6000 字符，请复制较短的一段。",Native.Cursor()); return; }
                 if(action!=SelectionAction.Translate) return;
-                selectionVersion++; pendingAt=0; selected=text; anchor=Native.Cursor(); history.Clear();
+                selectionVersion++; pendingAt=0; selected=text; anchor=Native.Cursor(); ClearConversation();
                 Ignore(RequestAsync("translate",null));
             } catch(System.Runtime.InteropServices.ExternalException) { /* Clipboard may briefly be locked; retry on the next tick. */ }
         }
@@ -338,7 +373,7 @@ namespace LightTranslate {
                 if(text.Length==0) { ShowNotice("没有读到选中文字。\n可以手动 Ctrl+C，再按 Ctrl+Alt+V 翻译。",point); return; }
                 if(text.Length>6000) { ShowNotice("选中文字超过 6000 字符，请缩小选区。",point); return; }
                 clipboardWatch.Reset(Native.GetClipboardSequenceNumber());
-                selected=text; anchor=point; history.Clear(); await RequestAsync("translate",null);
+                selected=text; anchor=point; ClearConversation(); await RequestAsync("translate",null);
             } catch(Exception e) { if(!disposed && version==selectionVersion && Foreground()==hwnd) ShowNotice("取词失败："+e.Message,Native.Cursor()); }
         }
         async Task ClipboardRequest() {
@@ -349,7 +384,7 @@ namespace LightTranslate {
                 var text=Clipboard.ContainsText()?Clipboard.GetText().Trim():"";
                 if(text.Length==0) { ShowNotice("剪贴板没有文字，请先复制需要翻译的内容。",Native.Cursor()); return; }
                 if(text.Length>6000) { ShowNotice("剪贴板文字超过 6000 字符，请复制较短的一段。",Native.Cursor()); return; }
-                selected=text; anchor=Native.Cursor(); history.Clear(); await RequestAsync("translate",null);
+                selected=text; anchor=Native.Cursor(); ClearConversation(); await RequestAsync("translate",null);
             } catch(Exception) { ShowNotice("剪贴板暂时不可用，请稍后重试。",Native.Cursor()); }
         }
         public async Task AcceptSelection(string text,System.Windows.Point point) {
@@ -358,7 +393,7 @@ namespace LightTranslate {
             if(action==SelectionAction.Ignore) return;
             if(action==SelectionAction.TooLong) { ShowNotice("选中文字超过 6000 字符，请缩小选区。",point); return; }
             int acceptedVersion=++selectionVersion;
-            CancelRequest(); selected=text.Trim(); anchor=point; history.Clear();
+            CancelRequest(); selected=text.Trim(); anchor=point; ClearConversation();
             if(action==SelectionAction.Button) { Orb.SetStatus("waiting","选好了，点译或解",0); if(!Popup.Pinned) Popup.Hide(); Chip.Show(); Native.Place(Chip,anchor); chipAt=clock.ElapsedMilliseconds; chipLifetime.Start(chipAt); chipOwner=Foreground(); chipActionAt=inputActions==null?0:inputActions.Sequence; }
             else {
                 Orb.SetStatus("waiting","稍等，就开始翻译",0);
@@ -368,12 +403,15 @@ namespace LightTranslate {
             }
         }
         public async Task RequestAsync(string mode,string question,bool force=false) {
+            if(mode!="followup") LeaveReading();
+            readingRetry=false;
             selectionVersion++; pendingAt=0;
             CancelRequest();
             string input=mode=="followup"?question:selectedImage!=null?selectedImage.Prompt:selected;
             if(string.IsNullOrWhiteSpace(input)) return;
             if(mode=="followup" && (history.Count==0||history[history.Count-1]["role"]!="assistant")) { Popup.SetBusy(false,"先完成一次翻译或解释，再继续追问。"); return; }
             if(mode=="followup" && history.Count>=15) { Popup.SetBusy(false,"本次对话已达 7 轮，请重新翻译或解释开始新对话。"); return; }
+            if(mode=="followup" && input.Length>6000) { Popup.SetBusy(false,"追问最多 6000 字符。"); return; }
             retryMode=mode; retryQuestion=question; retrySource=selected; Popup.SetRecovery(false,false);
             bool shouldPlace=!Popup.IsVisible || (!Popup.Pinned && Popup.SourceText!=selected);
             Chip.Hide(); Popup.SetSource(selected); Popup.SetImage(selectedImage); if(mode!="followup") Popup.SelectMode(mode);
@@ -382,7 +420,7 @@ namespace LightTranslate {
             if(mode!="followup"&&settings.UseTermPreferences&&selectedImage==null) { string reference=terms.BuildReference(selected); snapshot.TranslatePrompt+=reference; snapshot.ExplainPrompt+=reference; }
             CachedResult cached;
             if(!force && mode!="followup" && cache.TryGet(snapshot,selected,mode,out cached)) {
-                Popup.SetAnswer(cached.Answer); Popup.SetBusy(false,"已复用 · 本次未请求模型"); Popup.SetProvider(cached.Model); Popup.SetRecent(cache.Recent);
+                Popup.SetAnswer(cached.Transcript()); Popup.SetBusy(false,"已复用 · 本次未请求模型"); Popup.SetProvider(cached.Model); Popup.SetRecent(cache.Recent);
                 Orb.SetStatus("success","已复用，不用再请求",3500); SetConversation(cached); ShowPopup(); if(shouldPlace) Native.Place(Popup,anchor); return;
             }
             Popup.SetProvider(ServiceProfile.Label(snapshot)); Popup.SetAnswer("正在连接，结果会逐步显示…"); Popup.SetBusy(true,(snapshot.Service=="web"?"官网生成":"正在生成")+" · 关闭浮窗可取消");
@@ -405,33 +443,44 @@ namespace LightTranslate {
                 // Flush queued deltas before the completion update; same dispatcher priority preserves ordering.
                 await Application.Current.Dispatcher.InvokeAsync(delegate { },DispatcherPriority.Background);
                 if(!generation.IsCurrent(id)||disposed) return;
+                if(string.IsNullOrWhiteSpace(output.ToString())) throw new InvalidOperationException("没有返回完整回答，请重试。");
+                if(output.Length>200000) throw new InvalidOperationException("回答超出历史记录长度上限，请缩小问题范围。");
                 Popup.SetAnswer(output.ToString()); Popup.SetBusy(false,String.Format("完成 · {0:0.0} 秒",elapsed.Elapsed.TotalSeconds));
                 Orb.SetStatus("success","完成，看看结果吧",5000);
                 if(mode!="followup") {
-                    history.Clear(); history.Add(new Dictionary<string,string>{{"role","system"},{"content",(mode=="explain"?snapshot.ExplainPrompt:snapshot.TranslatePrompt)+"\n继续用中文回答用户对选中文字的追问。"}});
+                    ClearConversation(); history.Add(new Dictionary<string,string>{{"role","system"},{"content",(mode=="explain"?snapshot.ExplainPrompt:snapshot.TranslatePrompt)+"\n继续用中文回答用户对选中文字的追问。"}});
                 }
                 history.Add(new Dictionary<string,string>{{"role","user"},{"content",input}}); history.Add(new Dictionary<string,string>{{"role","assistant"},{"content",output.ToString()}});
-                if(mode!="followup") { cache.Store(snapshot,selected,mode,output.ToString()); Popup.SetRecent(cache.Recent); if(cache.LastError.Length>0) Popup.SetBusy(false,cache.LastError); }
+                if(mode!="followup") activeConversation=cache.Store(snapshot,selected,mode,output.ToString());
+                else if(activeConversation!=null&&activeConversation.Source==selected) {
+                    cache.AppendFollowup(activeConversation,input,output.ToString()); Popup.SetAnswer(activeConversation.Transcript());
+                }
+                Popup.SetRecent(cache.Recent); if(cache.LastError.Length>0) Popup.SetBusy(false,cache.LastError);
             } catch(OperationCanceledException) { }
             catch(Exception e) {
                 if(!generation.IsCurrent(id)||disposed) return;
+                if(mode=="followup") Popup.RestoreFollowQuestion(question);
                 string message=e is System.Net.Http.HttpRequestException?"无法连接 API，请检查网络、代理和接口地址。":e.Message;
                 Popup.SetAnswer((output.Length>0?output.ToString()+"\n\n":"")+message); Popup.SetBusy(false,"未完成 · 点击翻译 / 解释可重试");
                 Popup.SetRecovery(true,snapshot.Service=="web");
                 Orb.SetStatus("error","这次没完成，可以重试",0);
             } finally { if(request==current) request=null; current.Dispose(); }
         }
+        void ClearConversation() { history.Clear(); activeConversation=null; LeaveReading(); }
         void SetConversation(CachedResult result) {
-            history.Clear(); history.Add(new Dictionary<string,string>{{"role","system"},{"content",result.SystemPrompt+"\n继续用中文回答用户对选中文字的追问。"}});
+            ClearConversation(); activeConversation=result; history.Add(new Dictionary<string,string>{{"role","system"},{"content",result.SystemPrompt+"\n继续用中文回答用户对选中文字的追问。"}});
             history.Add(new Dictionary<string,string>{{"role","user"},{"content",result.Source}}); history.Add(new Dictionary<string,string>{{"role","assistant"},{"content",result.Answer}});
+            if(result.Turns!=null) foreach(var turn in result.Turns) { history.Add(new Dictionary<string,string>{{"role","user"},{"content",turn.Question}}); history.Add(new Dictionary<string,string>{{"role","assistant"},{"content",turn.Answer}}); }
         }
         internal void RestoreRecent(CachedResult result) {
+            LeaveReading();
+            readingRetry=false; Popup.SetRecovery(false,false);
             selectionVersion++; pendingAt=0; CancelRequest(); selected=result.Source; SetConversation(result); Chip.Hide();
-            Popup.SetSource(result.Source); Popup.SelectMode(result.Mode); Popup.SetProvider(result.Model); Popup.SetAnswer(result.Answer); Popup.SetBusy(false,"历史记录 · 本次未请求模型");
+            Popup.SetSource(result.Source); Popup.SelectMode(result.Mode); Popup.SetProvider(result.Model); Popup.SetAnswer(result.Transcript()); Popup.SetBusy(false,"历史记录 · 本次未请求模型");
             Orb.SetStatus("success","已打开最近结果",3500);
             bool visible=Popup.IsVisible; ShowPopup(); if(!visible) Native.Place(Popup,anchor);
         }
-        void CancelRequest() { generation.Cancel(); if(request!=null) { request.Cancel(); request=null; } Orb.SetStatus("idle",IdleCaption,0); }
+        void CancelRequest() { generation.Cancel(); if(request!=null) { request.Cancel(); request=null; Popup.SetBusy(false,"请求已取消"); } Orb.SetStatus("idle",IdleCaption,0); }
         void CancelOcr() { ocrStarting=false; ocrStartupVersion=0; if(OcrWindow!=null) OcrWindow.Close(); if(ocrRequest!=null) { ocrRequest.Cancel(); ocrRequest.Dispose(); ocrRequest=null; } UpdateResident(); }
         internal async Task StartOcr() {
             bool restore=Popup.IsVisible; int version=++selectionVersion; pendingAt=0; CancelOcr(); CancelRequest(); Chip.Hide(); Popup.Hide();
@@ -444,6 +493,8 @@ namespace LightTranslate {
                 view=new OcrOverlay(frame,null,settings.Mode=="auto"); OcrWindow=view; ocrStarting=false; ocrStartupVersion=0;
                 view.Submitted+=delegate(string text,string mode) { Ignore(SubmitOcr(text,mode)); };
                 view.ImageSubmitted+=delegate(ImageRequest image) { Ignore(SubmitImage(image)); };
+                view.ReadingTextSubmitted+=JoinReadingText;
+                view.ReadingImageSubmitted+=JoinReadingImage;
                 view.Closed+=delegate {
                     current.Cancel(); if(OcrWindow==view) OcrWindow=null; if(ocrRequest==current) ocrRequest=null; current.Dispose();
                     if(!view.WasSubmitted) Orb.SetStatus("idle","阅读就绪",0);
@@ -459,23 +510,26 @@ namespace LightTranslate {
             finally { if(ocrStartupVersion==version) { ocrStarting=false; ocrStartupVersion=0; UpdateResident(); } }
         }
         async Task SubmitOcr(string text,string mode) {
-            selectionVersion++; pendingAt=0; CancelRequest(); selected=text.Trim(); anchor=Native.Cursor(); history.Clear(); policy.Clear(); await RequestAsync(mode,null);
+            selectionVersion++; pendingAt=0; CancelRequest(); selected=text.Trim(); anchor=Native.Cursor(); ClearConversation(); policy.Clear(); await RequestAsync(mode,null);
         }
         internal async Task SubmitImage(ImageRequest image) {
-            selectionVersion++; pendingAt=0; CancelRequest(); selected=image.Label; selectedImage=image; anchor=Native.Cursor(); history.Clear(); policy.Clear(); await RequestAsync(image.Action=="translate"?"translate":"explain",null);
+            selectionVersion++; pendingAt=0; CancelRequest(); selected=image.Label; selectedImage=image; anchor=Native.Cursor(); ClearConversation(); policy.Clear(); await RequestAsync(image.Action=="translate"?"translate":"explain",null);
         }
-        void ShowNotice(string text,System.Windows.Point point) { CancelRequest(); selected=""; history.Clear(); Chip.Hide(); anchor=point; Popup.SetSource("大肥译"); Popup.SetAnswer(text); Popup.SetBusy(false,"可在右上角打开设置"); ShowPopup(); Native.Place(Popup,point); }
-        public void Dismiss() { selectionVersion++; pendingAt=0; CancelOcr(); CancelRequest(); Chip.Hide(); Popup.Hide(); policy.Clear(); }
-        public void SetConversationForTest(string original,string answer) { selected=original; history.Clear(); history.Add(new Dictionary<string,string>{{"role","system"},{"content","test"}}); history.Add(new Dictionary<string,string>{{"role","user"},{"content",original}}); history.Add(new Dictionary<string,string>{{"role","assistant"},{"content",answer}}); }
+        void ShowNotice(string text,System.Windows.Point point) { readingRetry=false; Popup.SetRecovery(false,false); CancelRequest(); selected=""; ClearConversation(); Chip.Hide(); anchor=point; Popup.SetSource("大肥译"); Popup.SetAnswer(text); Popup.SetBusy(false,"可在右上角打开设置"); ShowPopup(); Native.Place(Popup,point); }
+        internal async Task ExitAsync() { if(webWindow!=null) await webWindow.CaptureAuthSessionAsync(true); Application.Current.Shutdown(); }
+        public void Dismiss() { CloseReadingImagePreview(); selectionVersion++; pendingAt=0; CancelOcr(); CancelRequest(); Chip.Hide(); Popup.Hide(); policy.Clear(); }
+        public void SetConversationForTest(string original,string answer) { selected=original; ClearConversation(); history.Add(new Dictionary<string,string>{{"role","system"},{"content","test"}}); history.Add(new Dictionary<string,string>{{"role","user"},{"content",original}}); history.Add(new Dictionary<string,string>{{"role","assistant"},{"content",answer}}); }
         public void Dispose() {
             if(disposed) return; disposed=true; selectionVersion++; CancelOcr(); CancelRequest();
             if(poll!=null) poll.Stop(); if(tray!=null) { tray.Visible=false; tray.Dispose(); } if(trayIcon!=null) trayIcon.Dispose();
             if(inputActions!=null) inputActions.Dispose(); terms.Changed-=RefreshTermLinks;
-            if(hotkeySource!=null) { Native.UnregisterHotKey(hotkeyHandle,1); Native.UnregisterHotKey(hotkeyHandle,2); Native.UnregisterHotKey(hotkeyHandle,3); hotkeySource.Dispose(); }
-            Chip.Hide(); Popup.Hide(); Orb.Suspend(); Orb.Close(); if(settingsWindow!=null) settingsWindow.Close();
+            if(hotkeySource!=null) { if(hotkeys!=null) foreach(int id in hotkeys.RegisteredIds) Native.UnregisterHotKey(hotkeyHandle,id); hotkeySource.Dispose(); }
+            Chip.Hide(); Popup.DisposeSpeech(); Popup.Hide(); Orb.Suspend(); Orb.Close(); if(settingsWindow!=null) settingsWindow.Close();
             if(webWindow!=null) webWindow.Shutdown();
             if(termBook!=null) termBook.Close(); if(termEditor!=null) termEditor.Close();
             if(termPeek!=null) termPeek.Close();
+            if(ReadingMaterialsWindow!=null) ReadingMaterialsWindow.Close();
+            CloseReadingImagePreview();
         }
     }
 }

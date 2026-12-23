@@ -1,4 +1,4 @@
-# DaFeiYi · Quick start
+﻿# DaFeiYi · Quick start
 
 [简体中文](getting-started.md) | **English** · [Back to README](../README.en.md)
 
@@ -24,6 +24,18 @@ Start in Button mode: select a passage and click Translate or Explain. Click the
 If a selection is inaccessible, copy it and press **Ctrl+Alt+V**. Use **Ctrl+Alt+S** for screen text. For equations, charts or diagrams, choose Image / formula and confirm the crop before sending.
 
 An unpinned result hides when you click another app; **Esc** hides it too. Pin to keep it visible, drag the edges to resize, or use **Aa** for typography. Save terms with notes and preferred translations.
+
+## Ask about text and images together (v1.2.1)
+
+1. Ask directly about an ordinary selection. Click **Add text** deliberately to combine passages; open **Text and images** to review the current inputs.
+2. **Image +**, file drops and Ctrl+V open an image preview. Click **Add images** to confirm; cancel leaves inputs unchanged. Screenshot selection supports **Use for question**.
+3. Ask in the popup to send current inputs and the latest six completed turns. Adding alone sends nothing.
+
+Questions and answers, including follow-ups and a content summary of up to 6000 characters, enter encrypted history automatically. To keep original images and all materials for later, choose **Save as topic**. Its suggested title uses your first question and can be renamed. Startup defaults to a fresh question; use **Open a saved topic…** explicitly to resume one. Materials show **Text 1** and **Image 1**, with thumbnails and removal controls. **New question** starts fresh. A question holds up to 12 materials and four images; up to eight topics can be saved. Both topics and history use Windows encryption.
+
+## Local read aloud (v1.1.4)
+
+Click **Read** in the popup to hear the source, or select part of the answer before clicking to read that selection. Click again to stop. Right-click **Read** for source, whole answer, selection, installed voices and speed; preferences are saved automatically. Automatic voice selection supports English and Chinese and reports missing voices. Hiding the popup, replacing the source or starting a request stops playback. Speech is synthesized locally without a model connection or audio files; equations are skipped.
 
 ## Troubleshooting
 

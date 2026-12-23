@@ -12,7 +12,7 @@ build.ps1      Compatible build entry point / 原有构建命令入口
 verify.ps1     Compatible verification entry point / 原有验证命令入口
 ```
 
-Source modules / 源码模块：App, Capture, Companion, Core, Platform, Reading, Rendering, Terms, Translation, UI, Website
+Source modules / 源码模块：App, Capture, Companion, Core, Platform, Reading, Rendering, Speech, Terms, Translation, UI, Website
 
 `src/DaFeiYi/app.config`, `app.manifest` and `app.ico` hold Windows application configuration, DPI/access settings and the application icon. Source filenames and the `LightTranslate` namespace are retained. The Windows package keeps its existing executable, Assets and Libraries layout.
 
@@ -41,3 +41,17 @@ Run from the repository root on Windows with .NET Framework 4.8:
 The CLI checks are compiled alongside the app because its existing test entry points reference them. This reorganization preserves those entry points. Test mode uses isolated fixtures; it does not load a user's normal settings or browser profile.
 
 命令行测试入口仍与程序一起编译。自动检查使用隔离数据及本地假服务；真实服务测试须明确调用。完整本机检查仍可运行 `verify.ps1`，UI 检查需要可交互 Windows 桌面。
+
+## Repair an existing installation / 修复现有安装
+
+若主程序被隔离而无法启动，先检查 Windows 安全中心的保护历史。仓库提供可审核的本机恢复入口：
+
+```powershell
+.\scripts\diagnostics\repair-install.ps1 -PackageDirectory .\outputs\recovery-v1.2.2-20261022 -StartWithWindows
+```
+
+将 `PackageDirectory` 换成已经核对来源、完整解压的发行目录。`StartWithWindows` 仅在希望恢复开机启动时使用；`NoLaunch` 可在安装校验后暂不启动。
+
+恢复入口要求 Defender 和实时保护开启，先扫描发行目录，校验清单后执行事务安装，再扫描安装目录，核对个人数据并恢复快捷方式。扫描有检测或出错就停止，不添加排除、不允许威胁、不改 Defender 设置。报告和原有数据文件的本地备份默认保存在 `%LOCALAPPDATA%\LightTranslateRecovery\`，包含个人数据，应保留在本机。
+
+底层 `update-install.ps1 -Repair` 允许在原安装清单有效的前提下恢复缺失的 EXE；普通更新仍要求原程序存在。这个底层选项本身不执行杀毒扫描，实际恢复请使用上面的入口。安装完成后逐一校验发行文件，失败则进入既有回滚流程。重新扫描未发现威胁不等于微软已确认误报；持续拦截应走[微软样本分析流程](https://learn.microsoft.com/en-us/defender-endpoint/defender-endpoint-false-positives-negatives)。

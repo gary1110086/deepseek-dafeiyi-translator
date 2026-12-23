@@ -17,7 +17,33 @@ namespace LightTranslate {
             catch(Exception e) { failed++; report.AppendLine("FAIL " + name + ": " + e.Message); }
         }
         static void Assert(bool value, string reason) { if(!value) throw new Exception(reason); }
-        public static int Run(string path) { ReadingChecks.Run(Check); CompanionChecks.Run(Check); VisionChecks.Run(Check);
+        public static int Run(string path) { QualityChecks.Run(Check); ReadingTransportChecks.Run(Check); ReadingDialogChecks.Run(Check); ReadingChecks.Run(Check); CompanionChecks.Run(Check); VisionChecks.Run(Check); SessionDiagnosticChecks.Run(Check); WebsiteSessionChecks.Run(Check); SpeechChecks.Run(Check);
+            Check("selection shortcut falls back from occupied D to T without disabling V or S",delegate {
+                var type=typeof(Settings).Assembly.GetType("LightTranslate.HotkeyRegistration");
+                Assert(type!=null,"hotkey fallback registration missing");
+                var register=type.GetMethod("Register",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic);
+                Assert(register!=null,"hotkey registration entry point missing");
+                var attempts=new List<uint>();
+                Func<int,uint,bool> claim=delegate(int id,uint key) { attempts.Add(key); return key!=0x44; };
+                var result=register.Invoke(null,new object[]{claim});
+                Assert((int)type.GetProperty("SelectionId").GetValue(result,null)==4,"occupied D did not select fallback T");
+                Assert((bool)type.GetProperty("Ready").GetValue(result,null),"working fallback did not keep shortcuts ready");
+                Assert(string.Join(",",attempts)=="68,84,86,83","fallback or unchanged V/S registration order changed");
+                string notice=(string)type.GetProperty("Notice").GetValue(result,null);
+                Assert(notice.Contains("Ctrl+Alt+D")&&notice.Contains("Ctrl+Alt+T"),"notice did not name the exact conflict and replacement");
+            });
+            Check("selection shortcut falls through occupied D and T to Q",delegate {
+                var type=typeof(Settings).Assembly.GetType("LightTranslate.HotkeyRegistration");
+                var register=type.GetMethod("Register",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic);
+                var attempts=new List<uint>();
+                Func<int,uint,bool> claim=delegate(int id,uint key) { attempts.Add(key); return key!=0x44&&key!=0x54; };
+                var result=register.Invoke(null,new object[]{claim});
+                Assert((int)type.GetProperty("SelectionId").GetValue(result,null)==5,"occupied D and T did not select fallback Q");
+                Assert((bool)type.GetProperty("Ready").GetValue(result,null),"working Q fallback did not keep shortcuts ready");
+                Assert(string.Join(",",attempts)=="68,84,81,86,83","Q fallback or unchanged V/S registration order changed");
+                string notice=(string)type.GetProperty("Notice").GetValue(result,null);
+                Assert(notice.Contains("Ctrl+Alt+D")&&notice.Contains("Ctrl+Alt+T")&&notice.Contains("Ctrl+Alt+Q"),"notice did not name both conflicts and final replacement");
+            });
             Check("all whale action atlases are packaged with original frame order and attribution",delegate {
                 string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Assets","Whale");
                 Assert(File.Exists(Path.Combine(folder,"manifest.json")),"whale assets not packaged");
@@ -189,6 +215,24 @@ namespace LightTranslate {
                 Assert(cache.Recent.Count==30,"history must retain latest 30");
                 Assert(!cache.TryGet(s,"phrase 0","translate",out hit),"old cache not evicted");
                 cache.Store(s,"phrase 39","translate","updated"); Assert(cache.Recent.Count==30 && cache.Recent[0].Answer=="updated","duplicate recent result");
+            });
+            Check("history persists followups privately and keeps initial cache answer",delegate {
+                string conversationPath=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".dat");
+                try {
+                    var s=new Settings { ApiKey="conversation-fixture" }; var cache=new SessionCache(conversationPath);
+                    var first=cache.Store(s,"private conversation source","translate","initial answer");
+                    cache.AppendFollowup(first,"private followup question","private followup answer");
+                    var restored=new SessionCache(conversationPath); CachedResult hit;
+                    Assert(restored.TryGet(s,first.Source,"translate",out hit)&&hit.Answer=="initial answer"&&hit.Turns.Count==1&&hit.Turns[0].Question=="private followup question","followup round trip or initial result changed");
+                    Assert(!Encoding.UTF8.GetString(File.ReadAllBytes(conversationPath)).Contains("private followup"),"followups persisted plaintext");
+                    cache.Clear(); cache.AppendFollowup(first,"cleared question","cleared answer"); Assert(new SessionCache(conversationPath).Recent.Count==0,"cleared conversation resurrected");
+                    first=cache.Store(s,"evicted source","translate","answer"); for(int i=0;i<30;i++) cache.Store(s,"replacement "+i,"translate","answer");
+                    cache.AppendFollowup(first,"evicted question","answer"); Assert(cache.Recent.Count==30&&cache.Recent[0].Source=="replacement 29","evicted record resurrected");
+                    var legacy=new[]{new SessionCache.Item { Key="legacy",Result=new CachedResult { Source="legacy source",Answer="legacy answer",Mode="translate",Turns=null } }};
+                    byte[] plain=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(legacy));
+                    File.WriteAllBytes(conversationPath,System.Security.Cryptography.ProtectedData.Protect(plain,null,System.Security.Cryptography.DataProtectionScope.CurrentUser));
+                    Assert(new SessionCache(conversationPath).Recent[0].Transcript()=="legacy answer","legacy history no longer readable");
+                } finally { if(File.Exists(conversationPath)) File.Delete(conversationPath); }
             });
             Check("history persists last 30 privately and clears across restart",delegate {
                 var type=typeof(SessionCache); var ctor=type.GetConstructor(new[]{typeof(string)}); Assert(ctor!=null,"persistent history missing");

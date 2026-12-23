@@ -11,7 +11,7 @@ using Forms=System.Windows.Forms;
 namespace LightTranslate {
     public class ResidentOrb:Window {
         public event Action ScreenRequested,ClipboardRequested,ResultRequested,SettingsRequested,DisableRequested,PositionChanged,InteractionStarted,PreferencesChanged;
-        public event Action CompanionRequested,HistoryRequested,TermsRequested;
+        public event Action CompanionRequested,HistoryRequested,TermsRequested,ReadingRequested;
         public event Action<string> ModeRequested;
         readonly MenuItem companion=new MenuItem { Header=ProductLanguage.T("仅陪伴 · 关闭划词"),IsCheckable=true,Tag="companion" };
         readonly MenuItem modeHeading=new MenuItem { IsEnabled=false,Icon=MenuIcons.Create("actions") };
@@ -75,6 +75,7 @@ namespace LightTranslate {
             Add("屏幕识字",delegate { if(ScreenRequested!=null) ScreenRequested(); },"Ctrl+Alt+S","screen");
             Add("翻译剪贴板",delegate { if(ClipboardRequested!=null) ClipboardRequested(); },"Ctrl+Alt+V","clipboard");
             Add("打开结果窗口",delegate { if(ResultRequested!=null) ResultRequested(); },null,"result");
+            Add("文字与图片",delegate { if(ReadingRequested!=null) ReadingRequested(); },null,"result");
             var records=new MenuItem { Header=ProductLanguage.T("记录与收藏"),Icon=MenuIcons.Create("bookmark") };
             var recent=new MenuItem { Header=ProductLanguage.T("历史记录 · 最近 30 条"),Icon=MenuIcons.Create("history") }; recent.Click+=delegate { if(HistoryRequested!=null) HistoryRequested(); }; records.Items.Add(recent);
             var terms=new MenuItem { Header=ProductLanguage.T("术语收藏"),Icon=MenuIcons.Create("bookmark") }; terms.Click+=delegate { if(TermsRequested!=null) TermsRequested(); }; records.Items.Add(terms); menu.Items.Add(records);
