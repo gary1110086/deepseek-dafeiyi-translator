@@ -1,0 +1,162 @@
+<Window x:Class="DaFeiYi.Desktop.Views.ReaderCardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="大肥译 · 学术阅读" Width="430" Height="470" MinWidth="360" MinHeight="340"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" AllowDrop="True"
+        Background="Transparent" Topmost="True" ShowInTaskbar="False" ShowActivated="False">
+    <Border x:Name="CardFrame" Margin="10" CornerRadius="14"
+            Background="{DynamicResource Surface.Canvas}"
+            BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1">
+        <Border.Effect>
+            <DropShadowEffect Color="{DynamicResource Color.Shadow}" BlurRadius="22" ShadowDepth="5" Opacity="0.18" />
+        </Border.Effect>
+        <Grid ClipToBounds="True">
+            <!-- Subtle Paper Watermark (optional) -->
+            <Image x:Name="WatermarkImg" Width="138" Height="138" Stretch="Uniform"
+                   HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,50"
+                   Opacity="0.09" IsHitTestVisible="False" />
+
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- ① Minimal Single-Row Header (38px) -->
+                <Border x:Name="HeaderBar" Grid.Row="0" Padding="12,8,10,8" Background="Transparent"
+                        BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="0,0,0,1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- Segmented Mode Pill -->
+                            <Border Padding="2" CornerRadius="8" Background="{DynamicResource Surface.Subtle}"
+                                    BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="BtnModeTranslate" Content="译" Style="{StaticResource SegmentButton}" ToolTip="翻译 · Ctrl+1" Click="OnModeTranslate" />
+                                    <Button x:Name="BtnModeExplain" Content="解" Style="{StaticResource SegmentButton}" ToolTip="解释 · Ctrl+2" Click="OnModeExplain" />
+                                    <Button x:Name="BtnModePolish" Content="润" Style="{StaticResource SegmentButton}" ToolTip="润色优化 · Ctrl+3（右键换风格）" Click="OnModePolish" PreviewMouseRightButtonUp="OnPolishStyleRightClick" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Dynamic Context Pill: Direction OR Polish Style -->
+                            <Button x:Name="BtnContextPill" Content="中↔英 ▾" Style="{StaticResource AccentPillButton}"
+                                    Margin="7,0,0,0" ToolTip="左键快速切换 · 右键展开全部选项"
+                                    Click="OnContextPillClick" PreviewMouseRightButtonUp="OnContextPillRightClick" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="BtnPin" Style="{StaticResource IconButton}" ToolTip="固定浮窗 · Ctrl+P" Click="OnPinClick">
+                                <Path x:Name="PinIcon" Data="M 3,2 L 11,2 L 10,6 L 13,10 L 1,10 L 4,6 Z M 7,10 L 7,15"
+                                      Stroke="{DynamicResource Text.Secondary}" StrokeThickness="1.25" Width="12" Height="13" Stretch="Uniform" />
+                            </Button>
+                            <Button x:Name="BtnExpand" Content="↗" Style="{StaticResource IconButton}" Margin="2,0,0,0" ToolTip="展开沉浸阅读 · Ctrl+E" Click="OnExpandClick" />
+                            <Button x:Name="BtnMore" Content="⋯" Style="{StaticResource IconButton}" Margin="2,0,0,0" FontSize="15" ToolTip="主题、排版、历史、术语与设置" Click="OnMoreClick" />
+                            <Button x:Name="BtnClose" Content="×" Style="{StaticResource IconButton}" Margin="2,0,0,0" FontSize="16" ToolTip="收起 · Esc" Click="OnCloseClick" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- ② Collapsible Source Strip + Optional Reading Materials Bar -->
+                <StackPanel Grid.Row="1" Margin="12,9,12,0">
+                    <!-- Reading Materials Strip (visible in multi-material mode) -->
+                    <Border x:Name="ReadingStrip" Visibility="Collapsed" Margin="0,0,0,7" Padding="9,6" CornerRadius="8"
+                            Background="{DynamicResource Accent.Soft}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="管理" Style="{StaticResource GhostButton}" Padding="6,2" FontSize="11" Click="OnOpenReadingManager" />
+                                <Button Content="退出" Style="{StaticResource GhostButton}" Padding="6,2" FontSize="11" Click="OnExitReadingMode" />
+                            </StackPanel>
+                            <WrapPanel x:Name="ReadingMaterialPills" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Collapsible Source Excerpt -->
+                    <Border x:Name="SourceCard" Padding="10,7" CornerRadius="8" Cursor="Hand"
+                            Background="{DynamicResource Surface.Subtle}"
+                            BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1"
+                            MouseLeftButtonUp="OnToggleSource">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ScrollViewer x:Name="SourceScroll" MaxHeight="22" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <TextBlock x:Name="SourceBlock" Text="选中任意段落即可翻译、解释或润色。" FontSize="12"
+                                               Foreground="{DynamicResource Text.Secondary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                                </ScrollViewer>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="6,0,0,0">
+                                    <Border x:Name="TermCountBadge" Visibility="Collapsed" Padding="6,1" CornerRadius="5" Margin="0,0,4,0"
+                                            Background="{DynamicResource Accent.Soft}">
+                                        <TextBlock x:Name="TermCountText" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Primary}" />
+                                    </Border>
+                                    <TextBlock x:Name="SourceChevron" Text="▾" FontSize="11" Foreground="{DynamicResource Text.Muted}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                            <Image x:Name="SourceImagePreview" Height="74" Stretch="Uniform" Visibility="Collapsed" Margin="0,7,0,0" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ③ Maximized Reading Body -->
+                <Grid Grid.Row="2" Margin="14,10,10,6">
+                    <RichTextBox x:Name="AnswerBox" IsReadOnly="True" IsDocumentEnabled="True"
+                                 BorderThickness="0" Background="Transparent" Padding="0,0,6,0"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                 SelectionBrush="{DynamicResource Selection.Fill}" />
+                </Grid>
+
+                <!-- ④ Micro Metadata & Actions + Recovery Bar -->
+                <Border Grid.Row="3" Padding="14,6,12,5" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="0,1,0,0">
+                    <StackPanel>
+                        <StackPanel x:Name="RecoveryRow" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,6">
+                            <Button x:Name="BtnRecoverWeb" Content="检查官网 / 登录" Padding="9,4" FontSize="11" Margin="0,0,6,0" Click="OnRecoverWebClick" />
+                            <Button Content="重试" Style="{StaticResource PrimaryButton}" Padding="10,4" FontSize="11" Click="OnRetryClick" />
+                        </StackPanel>
+                        <TextBlock x:Name="SpeechNoticeText" Visibility="Collapsed" FontSize="10" Foreground="{DynamicResource Status.Danger}" Margin="0,0,0,4" TextWrapping="Wrap" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="MetaStatusText" Text="就绪" FontSize="11" Foreground="{DynamicResource Text.Muted}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnSpeak" Content="朗读" Style="{StaticResource GhostButton}" FontSize="11" Padding="7,3"
+                                        ToolTip="左键朗读选区或原文 · 右键选语音和语速" Click="OnSpeakClick" PreviewMouseRightButtonUp="OnSpeakRightClick" />
+                                <Button x:Name="BtnSaveTerm" Content="收藏" Style="{StaticResource GhostButton}" FontSize="11" Padding="7,3"
+                                        ToolTip="收藏术语 · Ctrl+S（右键打开术语本）" Click="OnFavoriteClick" PreviewMouseRightButtonUp="OnTermsRightClick" />
+                                <Button x:Name="BtnCopy" Content="复制" Style="{StaticResource GhostButton}" FontSize="11" Padding="7,3"
+                                        ToolTip="复制译文 · 右键复制原文或双语" Click="OnCopyClick" PreviewMouseRightButtonUp="OnCopyRightClick" />
+                                <Button x:Name="BtnRetry" Content="重试" Style="{StaticResource GhostButton}" FontSize="11" Padding="7,3"
+                                        ToolTip="重新生成 · Ctrl+R" Click="OnRetryClick" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- ⑤ Minimal Follow-Up Input Bar -->
+                <Grid Grid.Row="4" Margin="12,4,12,11">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="FollowInput" MinHeight="34" Padding="10,6" FontSize="12"
+                             Tag="继续追问这段…  Enter 发送" KeyDown="OnFollowKeyDown" />
+                    <Button x:Name="BtnAttach" Grid.Column="1" Content="📎" Style="{StaticResource IconButton}" Width="32" Height="34"
+                            Margin="5,0,0,0" ToolTip="添加文字或图片（也支持拖入或 Ctrl+V 粘贴图片）" Click="OnAttachClick" />
+                    <Button x:Name="BtnSend" Grid.Column="2" Content="↑" Style="{StaticResource PrimaryButton}" Width="34" Height="34"
+                            Margin="5,0,0,0" Padding="0" FontSize="15" ToolTip="发送追问 · Enter" Click="OnSendFollow" />
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

@@ -29,7 +29,7 @@ function Get-UpdateHash([string]$path) {
 function Allowed-UpdateFile([string]$relative) {
     if (-not $relative -or $relative.Contains('\') -or $relative.Contains(':') -or $relative.StartsWith('/') -or ($relative.Split('/') | Where-Object { $_ -eq '..' -or $_ -eq '.' -or $_ -eq '' })) { return $false }
     if ([IO.Path]::GetFileName($relative) -in @('settings.json','history.dat','terms.dat','reading-dialogs.dat','website-session.dat','website-session.dat.bak')) { return $false }
-    return ($relative -in @('轻译.exe','轻译.exe.config','setup.ps1','update-install.ps1','README.md','README.en.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','安装到桌面.cmd','安装并开机启动.cmd','distribution-manifest.json')) -or (-not $relative.Contains('/') -and $relative.EndsWith('.dll')) -or $relative.StartsWith('Assets/') -or $relative.StartsWith('Libraries/')
+    return ($relative -in @('轻译.exe','轻译.exe.config','轻译.deps.json','轻译.runtimeconfig.json','setup.ps1','update-install.ps1','README.md','README.en.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','安装到桌面.cmd','安装并开机启动.cmd','distribution-manifest.json')) -or (-not $relative.Contains('/') -and $relative.EndsWith('.dll')) -or $relative.StartsWith('Assets/') -or $relative.StartsWith('Libraries/') -or $relative.StartsWith('runtimes/')
 }
 function Safe-UpdatePath([string]$root,[string]$relative) {
     $taskResolved=[IO.Path]::GetFullPath((Join-Path $root $relative))
@@ -61,7 +61,7 @@ try {
         if (-not (Test-Path -LiteralPath $taskSource -PathType Leaf) -or (Get-UpdateHash $taskSource) -ne $taskEntry.sha256) { throw 'Update file checksum mismatch.' }
         $null=Safe-UpdatePath $taskTarget $taskEntry.path
     }
-    if (-not $taskListed.Contains('轻译.exe') -or -not $taskListed.Contains('轻译.exe.config') -or -not $taskListed.Contains('update-install.ps1')) { throw 'Required program files are absent.' }
+    if (-not $taskListed.Contains('轻译.exe') -or (-not $taskListed.Contains('轻译.runtimeconfig.json') -and -not $taskListed.Contains('轻译.exe.config')) -or -not $taskListed.Contains('update-install.ps1')) { throw 'Required program files are absent.' }
     if ($WaitProcessId -gt 0) {
         $taskRunning=Get-Process -Id $WaitProcessId -ErrorAction SilentlyContinue
         if ($taskRunning) {

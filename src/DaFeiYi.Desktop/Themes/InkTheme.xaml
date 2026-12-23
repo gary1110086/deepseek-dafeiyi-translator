@@ -1,0 +1,38 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 墨夜 Ink: 深靛纸感夜读主题 -->
+    <Color x:Key="Color.Canvas">#151921</Color>
+    <Color x:Key="Color.Subtle">#1C222D</Color>
+    <Color x:Key="Color.Elevated">#232B38</Color>
+    <Color x:Key="Color.Hover">#2A3445</Color>
+    <Color x:Key="Color.Border">#2D3646</Color>
+    <Color x:Key="Color.BorderStrong">#3E4B61</Color>
+    <Color x:Key="Color.TextPrimary">#ECE8E0</Color>
+    <Color x:Key="Color.TextSecondary">#9BA5B4</Color>
+    <Color x:Key="Color.TextMuted">#6E7888</Color>
+    <Color x:Key="Color.Accent">#7CC4CF</Color>
+    <SolidColorBrush x:Key="Accent.Foreground" Color="#0F1821" />
+    <Color x:Key="Color.AccentForeground">#0F1821</Color>
+    <Color x:Key="Color.AccentSoft">#1E3442</Color>
+    <Color x:Key="Color.Link">#8CD3DF</Color>
+    <Color x:Key="Color.Success">#68C79D</Color>
+    <Color x:Key="Color.Danger">#E88B84</Color>
+    <Color x:Key="Color.Shadow">#000000</Color>
+    <Color x:Key="Color.Selection">#2E5369</Color>
+
+    <SolidColorBrush x:Key="Surface.Canvas" Color="{StaticResource Color.Canvas}" />
+    <SolidColorBrush x:Key="Surface.Subtle" Color="{StaticResource Color.Subtle}" />
+    <SolidColorBrush x:Key="Surface.Elevated" Color="{StaticResource Color.Elevated}" />
+    <SolidColorBrush x:Key="Surface.Hover" Color="{StaticResource Color.Hover}" />
+    <SolidColorBrush x:Key="Border.Hairline" Color="{StaticResource Color.Border}" />
+    <SolidColorBrush x:Key="Border.Strong" Color="{StaticResource Color.BorderStrong}" />
+    <SolidColorBrush x:Key="Text.Primary" Color="{StaticResource Color.TextPrimary}" />
+    <SolidColorBrush x:Key="Text.Secondary" Color="{StaticResource Color.TextSecondary}" />
+    <SolidColorBrush x:Key="Text.Muted" Color="{StaticResource Color.TextMuted}" />
+    <SolidColorBrush x:Key="Accent.Primary" Color="{StaticResource Color.Accent}" />
+    <SolidColorBrush x:Key="Accent.Soft" Color="{StaticResource Color.AccentSoft}" />
+    <SolidColorBrush x:Key="Accent.Link" Color="{StaticResource Color.Link}" />
+    <SolidColorBrush x:Key="Status.Success" Color="{StaticResource Color.Success}" />
+    <SolidColorBrush x:Key="Status.Danger" Color="{StaticResource Color.Danger}" />
+    <SolidColorBrush x:Key="Selection.Fill" Color="{StaticResource Color.Selection}" />
+</ResourceDictionary>

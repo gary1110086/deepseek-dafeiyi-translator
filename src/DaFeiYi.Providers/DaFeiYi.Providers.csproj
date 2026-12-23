@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>DaFeiYi.Providers</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DaFeiYi.Core\DaFeiYi.Core.csproj" />
+    <ProjectReference Include="..\DaFeiYi.Storage\DaFeiYi.Storage.csproj" />
+  </ItemGroup>
+</Project>

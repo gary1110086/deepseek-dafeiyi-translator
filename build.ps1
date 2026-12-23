@@ -1,3 +1,3 @@
-﻿param([switch]$Test,[switch]$IncludeTests,[string]$OutputDirectory)
-$ErrorActionPreference='Stop'
-& (Join-Path $PSScriptRoot 'scripts\build.ps1') @PSBoundParameters
+﻿param([switch]$Test,[string]$OutputDirectory)
+$ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'scripts\build.ps1') -Test:$Test -OutputDirectory $OutputDirectory
