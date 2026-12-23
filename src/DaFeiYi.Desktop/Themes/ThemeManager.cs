@@ -99,36 +99,91 @@ public static class ThemeManager
 public static class BrandArtwork
 {
     private static BitmapSource? _portrait;
-    private static bool _portraitLoaded;
-    private static readonly Dictionary<string, BitmapSource?> Watermarks = new(StringComparer.OrdinalIgnoreCase);
+    private static BitmapSource? _cutout;
+    private static bool _portraitLoaded, _cutoutLoaded, _peekLoaded;
+    private static readonly Dictionary<string, BitmapSource?> PeekSprites = new(StringComparer.OrdinalIgnoreCase);
 
     public static BitmapSource? PortraitImage
     {
         get
         {
-            if (!_portraitLoaded)
-            {
-                _portraitLoaded = true;
-                _portrait = LoadScaled("whale-portrait.png", 128);
-            }
+            if (!_portraitLoaded) { _portraitLoaded = true; _portrait = LoadScaled("whale-portrait.png", 128); }
             return _portrait;
         }
     }
 
-    public static BitmapSource? WatermarkImage(string? themeKey)
+    public static BitmapSource? CutoutPortrait
     {
-        string key = string.IsNullOrWhiteSpace(themeKey) ? "thinking" : themeKey.Trim().ToLowerInvariant();
-        if (key == "none") return null;
-        if (Watermarks.TryGetValue(key, out var cached)) return cached;
-        string file = key switch
+        get
         {
-            "angry" => "angry-maid.webp",
-            "portrait" => "whale-portrait.png",
-            _ => "thinking-maid.png"
-        };
-        var img = LoadScaled(file, 340);
-        Watermarks[key] = img;
-        return img;
+            if (!_cutoutLoaded) { _cutoutLoaded = true; _cutout = LoadScaled("whale-portrait.png", 380); }
+            return _cutout;
+        }
+    }
+
+    public static BitmapSource? PeekSprite(string mood)
+    {
+        EnsurePeekSprites();
+        string key = mood is "happy" or "busy" ? mood : "idle";
+        return PeekSprites.TryGetValue(key, out var bmp) ? bmp : null;
+    }
+
+    private static void EnsurePeekSprites()
+    {
+        if (_peekLoaded) return;
+        _peekLoaded = true;
+        try
+        {
+            string path = Path.Combine(AppContext.BaseDirectory, "Assets", "Reading", "edge-reveal.png");
+            if (!File.Exists(path)) return;
+            var sheet = new BitmapImage();
+            sheet.BeginInit();
+            sheet.CacheOption = BitmapCacheOption.OnLoad;
+            sheet.UriSource = new Uri(path);
+            sheet.EndInit();
+            sheet.Freeze();
+
+            int cw = sheet.PixelWidth / 4;
+            int ch = sheet.PixelHeight / 2;
+            if (cw < 32 || ch < 32) return;
+
+            // Tight-crop each peek frame to its exact non-transparent seam so hands grip the card border with 0px gap
+            PeekSprites["idle"] = CropTight(sheet, 0, cw, ch);
+            PeekSprites["happy"] = CropTight(sheet, 1, cw, ch);
+            PeekSprites["busy"] = CropTight(sheet, 2, cw, ch);
+        }
+        catch { }
+    }
+
+    private static BitmapSource? CropTight(BitmapSource sheet, int cellIndex, int cw, int ch)
+    {
+        int ox = (cellIndex % 4) * cw;
+        int oy = (cellIndex / 4) * ch;
+        var cell = new CroppedBitmap(sheet, new Int32Rect(ox, oy, cw, ch));
+        var bgra = new FormatConvertedBitmap(cell, PixelFormats.Bgra32, null, 0);
+        int stride = cw * 4;
+        byte[] px = new byte[stride * ch];
+        bgra.CopyPixels(px, stride, 0);
+
+        int minX = cw, maxX = -1, minY = ch, maxY = -1;
+        for (int y = 0; y < ch; y++)
+        {
+            int row = y * stride;
+            for (int x = 0; x < cw; x++)
+            {
+                if (px[row + x * 4 + 3] > 20)
+                {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (maxX <= minX || maxY <= minY) return null;
+        var tight = new CroppedBitmap(sheet, new Int32Rect(ox + minX, oy + minY, maxX - minX + 1, maxY - minY + 1));
+        tight.Freeze();
+        return tight;
     }
 
     private static BitmapSource? LoadScaled(string fileName, int decodeWidth)
@@ -324,13 +379,21 @@ public static class TrayTheme
 
 public static class WindowResizeHelper
 {
-    public static void Attach(Window window, Action onResized)
+    public static void Attach(Window window, Action onResized, Grid? targetHost = null)
     {
-        if (window.Content is not FrameworkElement body) return;
-        var host = new Grid();
-        window.Content = null;
-        host.Children.Add(body);
-        window.Content = host;
+        Grid host;
+        if (targetHost is not null)
+        {
+            host = targetHost;
+        }
+        else
+        {
+            if (window.Content is not FrameworkElement body) return;
+            host = new Grid();
+            window.Content = null;
+            host.Children.Add(body);
+            window.Content = host;
+        }
 
         AddEdge(host, window, onResized, WpfHAlign.Left, VerticalAlignment.Stretch, 10, double.NaN, Cursors.SizeWE, -1, 0);
         AddEdge(host, window, onResized, WpfHAlign.Right, VerticalAlignment.Stretch, 10, double.NaN, Cursors.SizeWE, 1, 0);

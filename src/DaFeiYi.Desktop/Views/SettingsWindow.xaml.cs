@@ -25,6 +25,7 @@ public partial class SettingsWindow : Window
     private readonly CancellationTokenSource _cts = new();
     private readonly DispatcherTimer _debounce;
     private string _selectedTheme;
+    private string _selectedArtStyle;
     private string _releaseUrl = ReleaseChecker.ReleasesPage;
     private ReleaseCheckResult? _lastReleaseResult;
     private bool _busy, _checkingUpdate, _initializing = true, _pendingTextApply;
@@ -36,6 +37,7 @@ public partial class SettingsWindow : Window
         _current.Normalize();
         _onApply = onApply;
         _selectedTheme = _current.UiTheme;
+        _selectedArtStyle = !_current.PaperWatermark ? "none" : _current.BackgroundTheme;
 
         _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _debounce.Tick += (_, _) =>
@@ -59,6 +61,7 @@ public partial class SettingsWindow : Window
         _initializing = false;
         SelectTab("read");
         UpdateThemeCards();
+        UpdateArtCards();
         UpdateTypographyPreview();
         UpdateServicePanels();
 
@@ -87,14 +90,6 @@ public partial class SettingsWindow : Window
 
         CmbLineSpacing.ItemsSource = new[] { "紧凑 (1.48)", "学术舒适 (1.72)", "宽松 (1.92)" };
         CmbLineSpacing.SelectedIndex = _current.ReadingLineSpacing < 1.56 ? 0 : _current.ReadingLineSpacing > 1.82 ? 2 : 1;
-
-        CmbWatermarkArt.ItemsSource = new[] { "思考大肥鱼", "气鼓鼓大肥鱼", "大肥鱼头像", "纯净无图" };
-        CmbWatermarkArt.SelectedIndex = !_current.PaperWatermark || _current.BackgroundTheme == "none"
-            ? 3
-            : _current.BackgroundTheme switch { "angry" => 1, "portrait" => 2, _ => 0 };
-
-        SldWatermarkOpacity.Value = _current.PaperWatermark ? Math.Clamp(_current.WatermarkOpacity, 0, 35) : 0;
-        TxtWatermarkVal.Text = $"{(int)SldWatermarkOpacity.Value}%";
 
         CmbTargetLang.ItemsSource = new[] { "中↔英 智能互译", "简体中文 (→中)", "English (→英)", "日本語 (→日)" };
         CmbTargetLang.SelectedIndex = _current.TargetLanguage switch { "zh-CN" => 1, "en" => 2, "ja" => 3, _ => 0 };
@@ -246,25 +241,15 @@ public partial class SettingsWindow : Window
 
     private string SelectedFontId => (CmbFontFamily.SelectedItem as FontChoice)?.Id ?? FontPresets.DefaultId;
 
-    private string SelectedWatermarkArt => CmbWatermarkArt.SelectedIndex switch
-    {
-        1 => "angry",
-        2 => "portrait",
-        3 => "none",
-        _ => "thinking"
-    };
-
     private double SelectedLineSpacing => CmbLineSpacing.SelectedIndex switch { 0 => 1.48, 2 => 1.92, _ => 1.72 };
 
     private void UpdateTypographyPreview()
     {
         if (_initializing || PreviewDocBox is null) return;
         int fontSize = (int)Math.Round(SldFontSize.Value);
-        int wmOpacity = SelectedWatermarkArt == "none" ? 0 : (int)Math.Round(SldWatermarkOpacity.Value);
         string fontId = SelectedFontId;
 
         TxtFontSizeVal.Text = $"{fontSize} px";
-        TxtWatermarkVal.Text = $"{wmOpacity}%";
         TxtPreviewMeta.Text = $"{FontPresets.DisplayName(fontId)} · {fontSize} px";
 
         var sample = new AppSettings
@@ -277,13 +262,40 @@ public partial class SettingsWindow : Window
         sample.Normalize();
 
         PreviewDocBox.Document = AcademicMarkdownRenderer.Render(
-            "自旋轨道力矩 (**Spin–Orbit Torque**) 满足 $E = mc^2$，支持自由切换中英字体与大肥鱼海盐皮肤。",
-            460, sample);
+            "自旋轨道力矩 (**Spin–Orbit Torque**) 满足 $E = mc^2$，支持自由切换中英字体与大肥鱼外观。",
+            420, sample);
 
-        bool showWm = SelectedWatermarkArt != "none" && wmOpacity > 0;
-        PreviewWatermark.Source = showWm ? BrandArtwork.WatermarkImage(SelectedWatermarkArt) : null;
-        PreviewWatermark.Opacity = wmOpacity / 100.0;
-        PreviewWatermark.Visibility = showWm && PreviewWatermark.Source is not null ? Visibility.Visible : Visibility.Collapsed;
+        PreviewPeekImg.Source = _selectedArtStyle == "peek" ? BrandArtwork.PeekSprite("happy") : null;
+        PreviewPeekImg.Visibility = _selectedArtStyle == "peek" && PreviewPeekImg.Source is not null ? Visibility.Visible : Visibility.Collapsed;
+        PreviewCutoutImg.Source = _selectedArtStyle == "cutout" ? BrandArtwork.CutoutPortrait : null;
+        PreviewCutoutLayer.Visibility = _selectedArtStyle == "cutout" && PreviewCutoutImg.Source is not null ? Visibility.Visible : Visibility.Collapsed;
+        PreviewWaveLayer.Visibility = _selectedArtStyle == "wave" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateArtCards()
+    {
+        var active = ThemeManager.Brush("Accent.Primary");
+        var soft = ThemeManager.Brush("Accent.Soft");
+        var normal = ThemeManager.Brush("Border.Hairline");
+        var idleBg = ThemeManager.Brush("Surface.Subtle");
+
+        void StyleCard(Border card, bool on)
+        {
+            card.BorderBrush = on ? active : normal;
+            card.Background = on ? soft : idleBg;
+        }
+        StyleCard(CardArtPeek, _selectedArtStyle == "peek");
+        StyleCard(CardArtCutout, _selectedArtStyle == "cutout");
+        StyleCard(CardArtWave, _selectedArtStyle == "wave");
+        StyleCard(CardArtNone, _selectedArtStyle == "none");
+    }
+
+    private void SelectArtStyle(string style)
+    {
+        _selectedArtStyle = style;
+        UpdateArtCards();
+        UpdateTypographyPreview();
+        ApplyNow();
     }
 
     private void SelectTab(string tab)
@@ -333,6 +345,7 @@ public partial class SettingsWindow : Window
         _selectedTheme = pref;
         if (WpfApplication.Current is not null) ThemeManager.Apply(WpfApplication.Current, pref);
         UpdateThemeCards();
+        UpdateArtCards();
         UpdateTypographyPreview();
         if (_lastReleaseResult is not null) ApplyReleaseResult(_lastReleaseResult);
         SelectTab("read");
@@ -356,9 +369,9 @@ public partial class SettingsWindow : Window
         s.SerifReading = FontPresets.IsSerifPreset(s.ReadingFontFamily);
         s.ReadingFontSize = (int)Math.Round(SldFontSize.Value);
         s.ReadingLineSpacing = SelectedLineSpacing;
-        s.BackgroundTheme = SelectedWatermarkArt;
-        s.WatermarkOpacity = SelectedWatermarkArt == "none" ? 0 : (int)Math.Round(SldWatermarkOpacity.Value);
-        s.PaperWatermark = SelectedWatermarkArt != "none" && s.WatermarkOpacity > 0;
+        s.BackgroundTheme = _selectedArtStyle;
+        s.PaperWatermark = _selectedArtStyle != "none";
+        s.WatermarkOpacity = _selectedArtStyle == "none" ? 0 : 18;
 
         s.TargetLanguage = CmbTargetLang.SelectedIndex switch { 1 => "zh-CN", 2 => "en", 3 => "ja", _ => "auto" };
         s.PolishStyle = CmbPolishStyle.SelectedIndex switch { 1 => "natural", 2 => "concise", 3 => "polite", _ => "academic" };
@@ -417,13 +430,10 @@ public partial class SettingsWindow : Window
         ScheduleApply();
     }
 
-    private void OnWatermarkSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (!_initializing && SldWatermarkOpacity.Value > 0 && CmbWatermarkArt.SelectedIndex == 3)
-            CmbWatermarkArt.SelectedIndex = 0;
-        UpdateTypographyPreview();
-        ScheduleApply();
-    }
+    private void OnArtPeek(object sender, MouseButtonEventArgs e) => SelectArtStyle("peek");
+    private void OnArtCutout(object sender, MouseButtonEventArgs e) => SelectArtStyle("cutout");
+    private void OnArtWave(object sender, MouseButtonEventArgs e) => SelectArtStyle("wave");
+    private void OnArtNone(object sender, MouseButtonEventArgs e) => SelectArtStyle("none");
 
     private void OnServiceToggle(object sender, RoutedEventArgs e)
     {

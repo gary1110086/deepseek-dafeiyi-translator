@@ -43,7 +43,7 @@ public sealed class CoreTests
         Assert.Equal(expectedSerif, FontPresets.IsSerifPreset(id));
     }
 
-    [Fact(DisplayName = "配置归一化约束字号、透明度与主题边界")]
+    [Fact(DisplayName = "配置归一化约束字号、透明度与装饰风格迁移")]
     public void SettingsNormalizationClampsBounds()
     {
         var s = new AppSettings { UiTheme = "ocean", ReadingFontFamily = "kaiti", ReadingFontSize = 28, WatermarkOpacity = 90, BackgroundTheme = "portrait" };
@@ -53,7 +53,11 @@ public sealed class CoreTests
         Assert.True(s.SerifReading);
         Assert.Equal(24, s.ReadingFontSize);
         Assert.Equal(35, s.WatermarkOpacity);
-        Assert.Equal("portrait", s.BackgroundTheme);
+        Assert.Equal("cutout", s.BackgroundTheme); // legacy portrait migrates cleanly to pure-alpha cutout
+
+        var legacy = new AppSettings { BackgroundTheme = "thinking" };
+        legacy.Normalize();
+        Assert.Equal("peek", legacy.BackgroundTheme); // legacy opaque sticker migrates cleanly to window-peeking DaFeiYi
     }
 
     [Fact(DisplayName = "快捷键被占用时自动静默顺延至可用按键")]

@@ -45,7 +45,7 @@
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
                                         <TextBlock Text="大肥译" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
                                         <Border Margin="5,0,0,0" Padding="5,1" CornerRadius="6" Background="{DynamicResource Accent.Primary}" VerticalAlignment="Center">
-                                            <TextBlock Text="v2.1" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Foreground}" />
+                                            <TextBlock Text="v2.2" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Foreground}" />
                                         </Border>
                                     </StackPanel>
                                     <TextBlock Text="你的学术与双语阅读伙伴" FontSize="10" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,3,0,0" />
@@ -77,7 +77,7 @@
                                                    Foreground="{DynamicResource Text.Primary}" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </DockPanel>
-                                <TextBlock x:Name="RailUpdateSub" Text="当前 v2.1.3" FontSize="10"
+                                <TextBlock x:Name="RailUpdateSub" Text="当前 v2.2.0" FontSize="10"
                                            Foreground="{DynamicResource Text.Muted}" Margin="13,3,0,0" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
@@ -122,7 +122,7 @@
                                             <Border Margin="5,15,5,4" CornerRadius="4" Background="#FFFFFF" />
                                         </Grid>
                                     </Border>
-                                    <TextBlock Text="🌊 海盐肥鱼" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="海盐肥鱼" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
                                     <TextBlock Text="海洋轻透插件" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,1,0,0" />
                                 </StackPanel>
                             </Border>
@@ -142,7 +142,7 @@
                                             <Border Margin="5,15,5,4" CornerRadius="4" Background="#FFFEFC" />
                                         </Grid>
                                     </Border>
-                                    <TextBlock Text="☀ 晨汐宣纸" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="晨汐宣纸" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
                                     <TextBlock Text="暖调学术宣纸" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,1,0,0" />
                                 </StackPanel>
                             </Border>
@@ -162,7 +162,7 @@
                                             <Border Margin="5,15,5,4" CornerRadius="4" Background="#151F2C" />
                                         </Grid>
                                     </Border>
-                                    <TextBlock Text="☾ 深海墨夜" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="深海墨夜" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
                                     <TextBlock Text="深海微光夜读" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,1,0,0" />
                                 </StackPanel>
                             </Border>
@@ -183,7 +183,7 @@
                                             <Ellipse Grid.ColumnSpan="2" Width="10" Height="10" Fill="#157FA4" Stroke="#FFFFFF" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         </Grid>
                                     </Border>
-                                    <TextBlock Text="◐ 跟随系统" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="跟随系统" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
                                     <TextBlock Text="自动切换明暗" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,1,0,0" />
                                 </StackPanel>
                             </Border>
@@ -221,52 +221,89 @@
                             </StackPanel>
                         </Grid>
 
-                        <!-- Live Typography & Skin Preview Card -->
-                        <Border x:Name="PreviewCard" CornerRadius="12" Margin="0,0,0,14" ClipToBounds="True"
-                                Background="{DynamicResource Surface.ReadingCard}"
-                                BorderBrush="{DynamicResource Border.Accent}" BorderThickness="1">
-                            <Grid MinHeight="88">
-                                <Image x:Name="PreviewWatermark" Width="88" Height="88" Stretch="Uniform"
-                                       HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,4,0"
-                                       Opacity="0.16" IsHitTestVisible="False">
-                                    <Image.OpacityMask>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.85,0.85">
-                                            <GradientStop Color="#00FFFFFF" Offset="0.0" />
-                                            <GradientStop Color="#99FFFFFF" Offset="0.55" />
-                                            <GradientStop Color="#FFFFFFFF" Offset="1.0" />
-                                        </LinearGradientBrush>
-                                    </Image.OpacityMask>
-                                </Image>
-                                <StackPanel Margin="12,9,12,8">
-                                    <DockPanel Margin="0,0,0,4">
-                                        <TextBlock x:Name="TxtPreviewMeta" DockPanel.Dock="Right" Text="思源宋体 · 15 px" FontSize="10" Foreground="{DynamicResource Accent.Primary}" />
-                                        <TextBlock Text="实时排印预览" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Text.Muted}" />
-                                    </DockPanel>
-                                    <RichTextBox x:Name="PreviewDocBox" IsReadOnly="True" BorderThickness="0" Background="Transparent"
-                                                 IsHitTestVisible="False" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-
-                        <!-- DaFeiYi Watermark Artwork & Strength -->
+                        <!-- Live Typography & Architectural Decor Preview -->
                         <Grid Margin="0,0,0,14">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="16" />
-                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="大肥鱼浮窗立绘" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,5" />
-                                <ComboBox x:Name="CmbWatermarkArt" SelectionChanged="OnTypographyControlChanged" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <DockPanel Margin="0,0,0,5">
-                                    <TextBlock x:Name="TxtWatermarkVal" DockPanel.Dock="Right" Text="16%" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Primary}" />
-                                    <TextBlock Text="立绘融合透明度" FontSize="12" FontWeight="SemiBold" />
-                                </DockPanel>
-                                <Slider x:Name="SldWatermarkOpacity" Minimum="0" Maximum="35" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnWatermarkSliderChanged" />
-                            </StackPanel>
+                            <Border x:Name="PreviewCard" Grid.Column="0" CornerRadius="12" ClipToBounds="True"
+                                    Background="{DynamicResource Surface.ReadingCard}"
+                                    BorderBrush="{DynamicResource Border.Accent}" BorderThickness="1">
+                                <Grid MinHeight="92">
+                                    <!-- Cutout Preview -->
+                                    <Grid x:Name="PreviewCutoutLayer" Visibility="Collapsed" IsHitTestVisible="False">
+                                        <Image x:Name="PreviewCutoutImg" Width="96" Height="96" Stretch="Uniform"
+                                               HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-10,-12" Opacity="0.20">
+                                            <Image.OpacityMask>
+                                                <LinearGradientBrush StartPoint="0.05,0.05" EndPoint="0.88,0.88">
+                                                    <GradientStop Color="#00FFFFFF" Offset="0.0" />
+                                                    <GradientStop Color="#88FFFFFF" Offset="0.48" />
+                                                    <GradientStop Color="#FFFFFFFF" Offset="1.0" />
+                                                </LinearGradientBrush>
+                                            </Image.OpacityMask>
+                                        </Image>
+                                    </Grid>
+                                    <!-- Wave Preview -->
+                                    <Grid x:Name="PreviewWaveLayer" Visibility="Collapsed" IsHitTestVisible="False" VerticalAlignment="Bottom" Height="34">
+                                        <Path Data="M 0,22 Q 70,8 155,18 T 320,16 T 480,20 L 480,34 L 0,34 Z" Stretch="Fill" Fill="{DynamicResource Wave.Fill}" Opacity="0.8" />
+                                        <Path Data="M 4,13 C 4,7 10,4 16,4 C 21,4 24,7 24,11 C 24,14 21,16 17,16 L 9,16 C 6,16 4,15 4,13 Z M 23,11 L 28,7 L 27,12 L 29,15 L 23,13 Z"
+                                              Width="20" Height="12" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                              Margin="0,0,10,6" Stroke="{DynamicResource Accent.Primary}" StrokeThickness="1.2" Fill="{DynamicResource Accent.Soft}" Opacity="0.6" />
+                                    </Grid>
+                                    <StackPanel Margin="12,9,12,8">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock x:Name="TxtPreviewMeta" DockPanel.Dock="Right" Text="思源宋体 · 15 px" FontSize="10" Foreground="{DynamicResource Accent.Primary}" />
+                                            <TextBlock Text="实时排印与外观预览" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Text.Muted}" />
+                                        </DockPanel>
+                                        <RichTextBox x:Name="PreviewDocBox" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                                                     IsHitTestVisible="False" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- Live Miniature Peeking DaFeiYi Right Outside Preview Card -->
+                            <Image x:Name="PreviewPeekImg" Grid.Column="1" Height="78" Margin="-1,0,2,6"
+                                   HorizontalAlignment="Left" VerticalAlignment="Bottom" Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False" />
                         </Grid>
+
+                        <!-- Architectural Decoration Style Selector (Zero Opaque Stickers) -->
+                        <TextBlock Text="大肥鱼浮窗装饰风格" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,7" />
+                        <UniformGrid Columns="4" Margin="0,0,0,14">
+                            <Border x:Name="CardArtPeek" Margin="0,0,5,0" Padding="8,8" CornerRadius="10" Cursor="Hand"
+                                    Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5"
+                                    MouseLeftButtonUp="OnArtPeek">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="扒窗探头" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="贴边互动 · 无遮挡" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="CardArtCutout" Margin="2.5,0" Padding="8,8" CornerRadius="10" Cursor="Hand"
+                                    Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5"
+                                    MouseLeftButtonUp="OnArtCutout">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="透明立绘" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="纯透明柔光书签" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="CardArtWave" Margin="2.5,0" Padding="8,8" CornerRadius="10" Cursor="Hand"
+                                    Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5"
+                                    MouseLeftButtonUp="OnArtWave">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="海汐极简" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="矢量海浪轻点缀" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="CardArtNone" Margin="5,0,0,0" Padding="8,8" CornerRadius="10" Cursor="Hand"
+                                    Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5"
+                                    MouseLeftButtonUp="OnArtNone">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="纯净无图" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="专注纯文字排印" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
 
                         <UniformGrid Columns="2" Margin="0,0,0,12">
                             <StackPanel Margin="0,0,8,0">
@@ -400,7 +437,7 @@
                                     </Border>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="当前版本" FontSize="12" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="TxtCurrentVer" Text="v2.1.3" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="TxtCurrentVer" Text="v2.2.0" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" Margin="6,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
 

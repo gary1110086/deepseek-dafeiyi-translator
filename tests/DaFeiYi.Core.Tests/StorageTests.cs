@@ -22,7 +22,7 @@ public sealed class StorageTests
             ReadingFontSize = 23,
             PaperWatermark = true,
             WatermarkOpacity = 22,
-            BackgroundTheme = "portrait",
+            BackgroundTheme = "wave",
             PolishStyle = "concise",
             AutoCheckUpdates = false,
             SelectionKey = "Q",
@@ -41,7 +41,7 @@ public sealed class StorageTests
         Assert.True(loaded.SerifReading);
         Assert.Equal(23, loaded.ReadingFontSize);
         Assert.Equal(22, loaded.WatermarkOpacity);
-        Assert.Equal("portrait", loaded.BackgroundTheme);
+        Assert.Equal("wave", loaded.BackgroundTheme);
         Assert.Equal("concise", loaded.PolishStyle);
         Assert.False(loaded.AutoCheckUpdates);
         Assert.Equal("Q", loaded.SelectionKey);

@@ -46,7 +46,7 @@ public partial class ReaderCardWindow : Window
     private string _answerText = "";
     private string _currentMode = TranslateMode.Translate;
     private string _visualState = "idle";
-    private bool _pinned, _expanded, _customSize, _sourceOpen, _busy, _syncingAa;
+    private bool _pinned, _expanded, _customSize, _sourceOpen, _busy, _syncingAa, _peekHover;
     private SpeechReader? _speech;
     private ContextMenu? _speechMenu;
     private ReadingSession? _readingSession;
@@ -109,14 +109,16 @@ public partial class ReaderCardWindow : Window
             UpdateModeVisuals();
             UpdatePinVisual();
             UpdateStatusDot();
+            ApplyArtworkDecoration();
             SyncAaPopover();
             RenderSource();
             RenderAnswer(AnswerBox.VerticalOffset);
         });
 
-        WindowResizeHelper.Attach(this, () => _customSize = true);
+        WindowResizeHelper.Attach(this, () => _customSize = true, CardHost);
         UpdateModeVisuals();
         UpdateStatusDot();
+        ApplyArtworkDecoration();
         SyncAaPopover();
         SetAnswer("选中任意段落即可翻译、解释或润色。");
     }
@@ -125,14 +127,42 @@ public partial class ReaderCardWindow : Window
     {
         _settings = s.Clone();
         _settings.Normalize();
-        bool showWm = _settings.PaperWatermark && _settings.WatermarkOpacity > 0 && _settings.BackgroundTheme != "none";
-        WatermarkImg.Source = showWm ? BrandArtwork.WatermarkImage(_settings.BackgroundTheme) : null;
-        WatermarkImg.Opacity = Math.Clamp(_settings.WatermarkOpacity, 0, 35) / 100.0;
-        WatermarkImg.Visibility = showWm && WatermarkImg.Source is not null ? Visibility.Visible : Visibility.Collapsed;
+        ApplyArtworkDecoration();
         UpdateContextPill();
         SyncAaPopover();
         RenderSource();
         RenderAnswer(AnswerBox.VerticalOffset);
+    }
+
+    private string EffectiveDecorStyle =>
+        !_settings.PaperWatermark ? "none" : _settings.BackgroundTheme;
+
+    private void ApplyArtworkDecoration()
+    {
+        string style = EffectiveDecorStyle;
+        bool wasPeek = PeekWing.Visibility == Visibility.Visible;
+        bool isPeek = style == "peek" && BrandArtwork.PeekSprite("idle") is not null;
+
+        PeekWing.Visibility = isPeek ? Visibility.Visible : Visibility.Collapsed;
+        CutoutLayer.Visibility = style == "cutout" ? Visibility.Visible : Visibility.Collapsed;
+        WaveLayer.Visibility = style == "wave" ? Visibility.Visible : Visibility.Collapsed;
+
+        if (style == "cutout")
+        {
+            CutoutImg.Source = BrandArtwork.CutoutPortrait;
+            CutoutImg.Opacity = ThemeManager.IsInk ? 0.14 : 0.19;
+        }
+        UpdatePeekSprite();
+
+        if (wasPeek != isPeek && !_customSize)
+            Width = (_expanded ? 580 : 448) + (isPeek ? 64 : 0);
+    }
+
+    private void UpdatePeekSprite()
+    {
+        if (PeekWing.Visibility != Visibility.Visible) return;
+        string mood = _peekHover || _visualState == "success" ? "happy" : _visualState == "busy" ? "busy" : "idle";
+        PeekImg.Source = BrandArtwork.PeekSprite(mood);
     }
 
     public void SetTerms(IEnumerable<TermEntry> terms)
@@ -147,7 +177,7 @@ public partial class ReaderCardWindow : Window
     public void SetSource(string? text)
     {
         SetImage(null);
-        if (_sourceText != text) { _sourceOpen = false; SourceScroll.MaxHeight = 22; SourceChevron.Text = "▾"; }
+        if (_sourceText != text) { _sourceOpen = false; SourceBlock.TextWrapping = TextWrapping.NoWrap; SourceScroll.MaxHeight = 20; SourceChevron.Text = "▾"; }
         _sourceText = text ?? "";
         RenderSource();
     }
@@ -209,6 +239,7 @@ public partial class ReaderCardWindow : Window
             "success" => ThemeManager.Brush("Status.Success"),
             _ => ThemeManager.Brush("Accent.Primary")
         };
+        UpdatePeekSprite();
     }
 
     public void SetRecovery(bool visible, bool showWebsiteBtn)
@@ -251,7 +282,8 @@ public partial class ReaderCardWindow : Window
     {
         _customSize = false;
         _expanded = !_expanded;
-        Width = _expanded ? 580 : 448;
+        int wing = PeekWing.Visibility == Visibility.Visible ? 64 : 0;
+        Width = (_expanded ? 580 : 448) + wing;
         Height = _expanded ? 660 : 492;
         BtnExpand.Content = _expanded ? "↙" : "↗";
         BtnExpand.ToolTip = _expanded ? "收回紧凑浮窗 · Ctrl+E" : "展开沉浸阅读 · Ctrl+E";
@@ -313,11 +345,11 @@ public partial class ReaderCardWindow : Window
             StyleChip(BtnSpaceNormal, _settings.ReadingLineSpacing is >= 1.56 and <= 1.82);
             StyleChip(BtnSpaceLoose, _settings.ReadingLineSpacing > 1.82);
 
-            int wm = _settings.PaperWatermark ? _settings.WatermarkOpacity : 0;
-            StyleChip(BtnWmOff, wm <= 0);
-            StyleChip(BtnWmLight, wm is > 0 and <= 14);
-            StyleChip(BtnWmMed, wm is > 14 and <= 21);
-            StyleChip(BtnWmRich, wm > 21);
+            string style = EffectiveDecorStyle;
+            StyleChip(BtnArtPeek, style == "peek");
+            StyleChip(BtnArtCutout, style == "cutout");
+            StyleChip(BtnArtWave, style == "wave");
+            StyleChip(BtnArtNone, style == "none");
         }
         finally { _syncingAa = false; }
     }
@@ -375,9 +407,12 @@ public partial class ReaderCardWindow : Window
         else TermCountBadge.Visibility = Visibility.Collapsed;
     }
 
+    private double CardContentWidth =>
+        Math.Max(220, (CardHost.ActualWidth > 120 ? CardHost.ActualWidth : Width - (PeekWing.Visibility == Visibility.Visible ? 64 : 0)) - 74);
+
     private void RenderAnswer(double scrollOffset)
     {
-        var doc = AcademicMarkdownRenderer.Render(_answerText, Math.Max(220, Width - 74), _settings);
+        var doc = AcademicMarkdownRenderer.Render(_answerText, CardContentWidth, _settings);
         AcademicMarkdownRenderer.DecorateTerms(doc, _termMatcher, e => TermClicked?.Invoke(e));
         AnswerBox.Document = doc;
         AnswerBox.UpdateLayout();
@@ -392,7 +427,7 @@ public partial class ReaderCardWindow : Window
             new Typeface(AcademicMarkdownRenderer.ResolveReadingFont(_settings), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
             _settings.ReadingFontSize, WpfBrushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip)
         {
-            MaxTextWidth = Math.Max(240, Width - 76),
+            MaxTextWidth = Math.Max(240, CardContentWidth),
             LineHeight = _settings.ReadingFontSize * _settings.ReadingLineSpacing
         };
         Height = Math.Clamp(ft.Height + 252, 360, 540);
@@ -454,22 +489,43 @@ public partial class ReaderCardWindow : Window
     private void OnSpaceTight(object sender, RoutedEventArgs e) => TypographyChanged?.Invoke(_settings.ReadingFontSize, 1.48);
     private void OnSpaceNormal(object sender, RoutedEventArgs e) => TypographyChanged?.Invoke(_settings.ReadingFontSize, 1.72);
     private void OnSpaceLoose(object sender, RoutedEventArgs e) => TypographyChanged?.Invoke(_settings.ReadingFontSize, 1.92);
-    private void OnWmOff(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(false, 0, null);
-    private void OnWmLight(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(true, 12, _settings.BackgroundTheme == "none" ? "thinking" : null);
-    private void OnWmMed(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(true, 18, _settings.BackgroundTheme == "none" ? "thinking" : null);
-    private void OnWmRich(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(true, 26, _settings.BackgroundTheme == "none" ? "thinking" : null);
+    private void OnArtPeek(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(true, 18, "peek");
+    private void OnArtCutout(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(true, 18, "cutout");
+    private void OnArtWave(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(true, 18, "wave");
+    private void OnArtNone(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(false, 0, "none");
+
+    private void OnPeekEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        _peekHover = true;
+        PeekShift.X = 3;
+        UpdatePeekSprite();
+    }
+
+    private void OnPeekLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        _peekHover = false;
+        PeekShift.X = 0;
+        UpdatePeekSprite();
+    }
+
+    private void OnPeekClick(object sender, MouseButtonEventArgs e)
+    {
+        ToggleAaPopover();
+        e.Handled = true;
+    }
 
     private void OnBrandAvatarClick(object sender, RoutedEventArgs e)
     {
+        string style = EffectiveDecorStyle;
         var menu = new ContextMenu { PlacementTarget = BtnBrandAvatar, Placement = PlacementMode.Bottom };
-        menu.Items.Add(new MenuItem { Header = $"大肥译 v{AppMeta.Version} · {PromptEngine.ProviderCaption(_settings)}", IsEnabled = false });
+        menu.Items.Add(ThemeManager.MakeMenuItem("字体与皮肤 (Aa)", ToggleAaPopover, icon: "theme"));
         menu.Items.Add(new Separator());
-        menu.Items.Add(ThemeManager.MakeMenuItem("打开字体与皮肤面板 (Aa)", ToggleAaPopover, icon: "theme"));
-        menu.Items.Add(ThemeManager.MakeMenuItem("切换 · 思考大肥鱼立绘", () => WatermarkRequested?.Invoke(true, Math.Max(14, _settings.WatermarkOpacity), "thinking"), true, _settings.PaperWatermark && _settings.BackgroundTheme == "thinking"));
-        menu.Items.Add(ThemeManager.MakeMenuItem("切换 · 气鼓鼓肥鱼立绘", () => WatermarkRequested?.Invoke(true, Math.Max(14, _settings.WatermarkOpacity), "angry"), true, _settings.PaperWatermark && _settings.BackgroundTheme == "angry"));
-        menu.Items.Add(ThemeManager.MakeMenuItem("切换 · 大肥鱼头像水印", () => WatermarkRequested?.Invoke(true, Math.Max(14, _settings.WatermarkOpacity), "portrait"), true, _settings.PaperWatermark && _settings.BackgroundTheme == "portrait"));
+        menu.Items.Add(ThemeManager.MakeMenuItem("扒窗探头（推荐）", () => WatermarkRequested?.Invoke(true, 18, "peek"), true, style == "peek"));
+        menu.Items.Add(ThemeManager.MakeMenuItem("透明立绘书签", () => WatermarkRequested?.Invoke(true, 18, "cutout"), true, style == "cutout"));
+        menu.Items.Add(ThemeManager.MakeMenuItem("海汐极简纹样", () => WatermarkRequested?.Invoke(true, 18, "wave"), true, style == "wave"));
+        menu.Items.Add(ThemeManager.MakeMenuItem("纯净无装饰", () => WatermarkRequested?.Invoke(false, 0, "none"), true, style == "none"));
         menu.Items.Add(new Separator());
-        menu.Items.Add(ThemeManager.MakeMenuItem("打开设置中心…", () => SettingsRequested?.Invoke(), icon: "settings"));
+        menu.Items.Add(ThemeManager.MakeMenuItem("设置…", () => SettingsRequested?.Invoke(), icon: "settings"));
         menu.IsOpen = true;
     }
 
@@ -490,7 +546,8 @@ public partial class ReaderCardWindow : Window
     {
         if (e.OriginalSource is System.Windows.Documents.Run) return;
         _sourceOpen = !_sourceOpen;
-        SourceScroll.MaxHeight = _sourceOpen ? 120 : 22;
+        SourceBlock.TextWrapping = _sourceOpen ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        SourceScroll.MaxHeight = _sourceOpen ? 120 : 20;
         SourceChevron.Text = _sourceOpen ? "▴" : "▾";
     }
 

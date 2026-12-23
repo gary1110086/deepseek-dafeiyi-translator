@@ -29,13 +29,16 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
         Assert.True(doc.Blocks.Count >= 4);
     });
 
-    [Fact(DisplayName = "阅读浮窗 Aa 排印气泡与状态指示灯")]
+    [Fact(DisplayName = "阅读浮窗扒窗探头 / 透明立绘 / 海汐极简与 Aa 排印气泡")]
     public void ReaderCardPopoverAndVisualState() => wpf.Run(() =>
     {
         var reader = WpfTestHost.Offscreen(new ReaderCardWindow());
         try
         {
-            reader.ApplySettings(new AppSettings { UiTheme = "ocean", ReadingFontFamily = "noto-sans", WatermarkOpacity = 18 });
+            foreach (string art in new[] { "peek", "cutout", "wave", "none" })
+                reader.ApplySettings(new AppSettings { UiTheme = "ocean", ReadingFontFamily = "noto-sans", BackgroundTheme = art, PaperWatermark = art != "none" });
+
+            reader.ApplySettings(new AppSettings { UiTheme = "ocean", ReadingFontFamily = "noto-serif", BackgroundTheme = "peek" });
             reader.SetSource("spin-orbit torque");
             reader.SetAnswer("自旋轨道力矩 $E=mc^2$");
             Assert.Equal("spin-orbit torque", reader.SourceText);
@@ -44,6 +47,7 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
             Assert.True(reader.SpeechMenuOpen);
             reader.CloseAaPopover();
             Assert.False(reader.SpeechMenuOpen);
+            reader.SetVisualState("busy");
             reader.SetVisualState("success");
         }
         finally { reader.Close(); }

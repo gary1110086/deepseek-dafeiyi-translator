@@ -4,9 +4,9 @@ namespace DaFeiYi.Core;
 
 public static class AppMeta
 {
-    public const string Version = "2.1.3";
+    public const string Version = "2.2.0";
     public const string ProductName = "大肥译";
-    public const string BuildTag = "dafeiyi-v2.1";
+    public const string BuildTag = "dafeiyi-v2.2";
 }
 
 public sealed record FontPreset(string Id, string Label, string ShortLabel, string FontStack, bool IsSerif);
@@ -172,8 +172,8 @@ public sealed class AppSettings
     public bool EdgeHide { get; set; } = true;
     public bool HideIdleCaption { get; set; } = true;
 
-    // Reading Appearance & Legacy Background compat
-    public string BackgroundTheme { get; set; } = "thinking";
+    // Reading Appearance ("peek" | "cutout" | "wave" | "none")
+    public string BackgroundTheme { get; set; } = "peek";
     public string BackgroundPath { get; set; } = "";
     public int BackgroundStrength { get; set; } = 80;
     public int ReadingFontSize { get; set; } = 15;
@@ -215,7 +215,13 @@ public sealed class AppSettings
         ClipboardKey = NormalizeKey(ClipboardKey, "V");
         OcrKey = NormalizeKey(OcrKey, "S");
         PetSize = Math.Clamp(PetSize, 144, 208);
-        BackgroundTheme = BackgroundTheme is "angry" or "portrait" or "custom" or "none" ? BackgroundTheme : "thinking";
+        BackgroundTheme = BackgroundTheme switch
+        {
+            "peek" or "cutout" or "wave" or "none" => BackgroundTheme,
+            "portrait" => "cutout",
+            _ => "peek"
+        };
+        if (BackgroundTheme == "none") PaperWatermark = false;
         BackgroundStrength = Math.Clamp(BackgroundStrength, 30, 100);
         ReadingFontSize = Math.Clamp(ReadingFontSize, 12, 24);
         ReadingLineSpacing = double.IsFinite(ReadingLineSpacing) ? Math.Clamp(ReadingLineSpacing, 1.4, 2.0) : 1.72;
