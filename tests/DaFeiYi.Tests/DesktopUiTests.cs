@@ -103,7 +103,7 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
         int calls = 0;
 
         using var scope = new TempScope();
-        string fakeExe = scope.File("轻译.exe");
+        string fakeExe = scope.File("大肥译.exe");
         File.WriteAllText(fakeExe, "stub");
         string regPath = @"Software\DaFeiYi_Test_" + Guid.NewGuid().ToString("N");
         var sys = new WindowsIntegration(regPath, scope.File("Desktop"), scope.File("StartMenu"), scope.File("LegacyStartup"), () => fakeExe);
@@ -116,10 +116,10 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
             Assert.Equal("noto-serif", applied!.ReadingFontFamily);
             Assert.True(applied.HealPdfLineBreaks);
 
-            var remote = new ReleaseInfo("3.0.1", "", ReleaseChecker.ReleasesPage, "", "");
-            win.ApplyReleaseResult(ReleaseChecker.Evaluate("3.0.1", remote));
+            var remote = new ReleaseInfo("3.0.2", "", ReleaseChecker.ReleasesPage, "", "");
+            win.ApplyReleaseResult(ReleaseChecker.Evaluate("3.0.2", remote));
             win.ApplyReleaseResult(ReleaseChecker.Evaluate("2.2.0", remote));
-            win.ApplyReleaseResult(new ReleaseCheckResult(ReleaseCheckStatus.Error, "3.0.1", null, "offline", DateTime.Now));
+            win.ApplyReleaseResult(new ReleaseCheckResult(ReleaseCheckStatus.Error, "3.0.2", null, "offline", DateTime.Now));
         }
         finally
         {
@@ -132,7 +132,7 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
     public void WindowsIntegrationTogglesShortcutsAndAutoStart()
     {
         using var scope = new TempScope();
-        string fakeExe = scope.File("轻译.exe");
+        string fakeExe = scope.File("大肥译.exe");
         File.WriteAllText(fakeExe, "stub");
         string regPath = @"Software\DaFeiYi_Test_" + Guid.NewGuid().ToString("N");
         string legacyDir = scope.File("LegacyStartup");

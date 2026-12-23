@@ -434,7 +434,7 @@
                                 <CheckBox x:Name="ChkAutoStart" Content="开机自动启动（登录 Windows 时自动运行）" Margin="0,0,0,7" Click="OnAutoStartClick" />
                                 <CheckBox x:Name="ChkDesktopShortcut" Content="在桌面创建「大肥译」快捷方式" Margin="0,0,0,7" Click="OnDesktopShortcutClick" />
                                 <CheckBox x:Name="ChkStartMenuShortcut" Content="在开始菜单添加「大肥译」入口" Margin="0,0,0,4" Click="OnStartMenuShortcutClick" />
-                                <TextBlock Text="直接运行 轻译.exe 即可使用，以上入口随时在此一键开关。" FontSize="10.5"
+                                <TextBlock Text="直接运行 大肥译.exe 即可使用，以上入口随时在此一键开关。" FontSize="10.5"
                                            Foreground="{DynamicResource Text.Muted}" Margin="22,2,0,0" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>

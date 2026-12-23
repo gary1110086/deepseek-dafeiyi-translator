@@ -100,7 +100,7 @@ public sealed class WindowsIntegration
         string? proc = Environment.ProcessPath;
         if (!string.IsNullOrWhiteSpace(proc) && proc.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(proc))
             return proc;
-        return Path.Combine(AppContext.BaseDirectory, "轻译.exe");
+        return Path.Combine(AppContext.BaseDirectory, "大肥译.exe");
     }
 
     private static void TryDeleteFile(string path)

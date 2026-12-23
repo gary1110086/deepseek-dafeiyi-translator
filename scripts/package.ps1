@@ -7,7 +7,7 @@ $taskBuild=Join-Path $taskRepoRoot ('outputs\package-build\'+[Guid]::NewGuid().T
 & (Join-Path $PSScriptRoot 'build.ps1') -OutputDirectory $taskBuild -Test:$Test
 New-Item -ItemType Directory -Force -Path $taskPackage | Out-Null
 foreach($taskFile in Get-ChildItem -LiteralPath $taskBuild -File) {
-    if($taskFile.Extension -eq '.dll' -or $taskFile.Name -in @('轻译.exe','轻译.deps.json','轻译.runtimeconfig.json','update-install.ps1')) {
+    if($taskFile.Extension -eq '.dll' -or $taskFile.Name -in @('大肥译.exe','大肥译.deps.json','大肥译.runtimeconfig.json','update-install.ps1')) {
         Copy-Item -LiteralPath $taskFile.FullName -Destination (Join-Path $taskPackage $taskFile.Name)
     }
 }

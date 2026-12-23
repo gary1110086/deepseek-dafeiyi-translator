@@ -10,7 +10,8 @@ $taskPackage=[IO.Path]::GetFullPath($PackageDirectory).TrimEnd('\')
 $taskTarget=[IO.Path]::GetFullPath($InstallDirectory).TrimEnd('\')
 $taskWork=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($PSCommandPath))
 $taskBackup=Join-Path $taskWork ('backup-'+[Guid]::NewGuid().ToString('N'))
-$taskProgram=Join-Path $taskTarget '轻译.exe'
+$taskProgram=Join-Path $taskTarget '大肥译.exe'
+$taskLegacyProgram=Join-Path $taskTarget '轻译.exe'
 $taskChanged=New-Object 'System.Collections.Generic.List[object]'
 $taskResult=Join-Path $taskWork 'update-result.json'
 $taskMutex=$null
@@ -29,7 +30,7 @@ function Get-UpdateHash([string]$path) {
 function Allowed-UpdateFile([string]$relative) {
     if (-not $relative -or $relative.Contains('\') -or $relative.Contains(':') -or $relative.StartsWith('/') -or ($relative.Split('/') | Where-Object { $_ -eq '..' -or $_ -eq '.' -or $_ -eq '' })) { return $false }
     if ([IO.Path]::GetFileName($relative) -in @('settings.json','history.dat','terms.dat','reading-dialogs.dat','website-session.dat','website-session.dat.bak')) { return $false }
-    return ($relative -in @('轻译.exe','轻译.exe.config','轻译.deps.json','轻译.runtimeconfig.json','setup.ps1','update-install.ps1','README.md','README.en.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','安装到桌面.cmd','安装并开机启动.cmd','distribution-manifest.json')) -or (-not $relative.Contains('/') -and $relative.EndsWith('.dll')) -or $relative.StartsWith('Assets/') -or $relative.StartsWith('Libraries/') -or $relative.StartsWith('runtimes/')
+    return ($relative -in @('大肥译.exe','大肥译.deps.json','大肥译.runtimeconfig.json','轻译.exe','轻译.exe.config','轻译.deps.json','轻译.runtimeconfig.json','setup.ps1','update-install.ps1','README.md','README.en.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','安装到桌面.cmd','安装并开机启动.cmd','distribution-manifest.json')) -or (-not $relative.Contains('/') -and $relative.EndsWith('.dll')) -or $relative.StartsWith('Assets/') -or $relative.StartsWith('Libraries/') -or $relative.StartsWith('runtimes/')
 }
 function Safe-UpdatePath([string]$root,[string]$relative) {
     $taskResolved=[IO.Path]::GetFullPath((Join-Path $root $relative))
@@ -44,12 +45,12 @@ function Safe-UpdatePath([string]$root,[string]$relative) {
 }
 try {
     if ($taskPackage -eq $taskTarget -or -not (Test-Path -LiteralPath $taskTarget -PathType Container)) { throw 'Existing program directory is invalid.' }
-    if (-not (Test-Path -LiteralPath $taskProgram -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $taskProgram -PathType Leaf) -and -not (Test-Path -LiteralPath $taskLegacyProgram -PathType Leaf)) {
         if (-not $Repair) { throw 'Existing executable is missing. Use the verified repair workflow.' }
         $taskInstalledManifestPath=Safe-UpdatePath $taskTarget 'distribution-manifest.json'
         if (-not (Test-Path -LiteralPath $taskInstalledManifestPath -PathType Leaf)) { throw 'Repair requires an existing installation manifest.' }
         $taskInstalledManifest=Get-Content -LiteralPath $taskInstalledManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($taskInstalledManifest.version -notmatch '^\d+\.\d+\.\d+$' -or @($taskInstalledManifest.files | Where-Object { $_.path -eq '轻译.exe' -and $_.sha256 -match '^[a-fA-F0-9]{64}$' }).Count -ne 1) { throw 'The existing installation manifest is invalid.' }
+        if ($taskInstalledManifest.version -notmatch '^\d+\.\d+\.\d+$' -or @($taskInstalledManifest.files | Where-Object { ($_.path -eq '大肥译.exe' -or $_.path -eq '轻译.exe') -and $_.sha256 -match '^[a-fA-F0-9]{64}$' }).Count -ne 1) { throw 'The existing installation manifest is invalid.' }
     }
     $taskProfile=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'LightTranslate')).TrimEnd('\')
     if ($taskTarget -eq $taskProfile -or $taskTarget.StartsWith($taskProfile+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'User data cannot be used as an installation target.' }
@@ -61,11 +62,11 @@ try {
         if (-not (Test-Path -LiteralPath $taskSource -PathType Leaf) -or (Get-UpdateHash $taskSource) -ne $taskEntry.sha256) { throw 'Update file checksum mismatch.' }
         $null=Safe-UpdatePath $taskTarget $taskEntry.path
     }
-    if (-not $taskListed.Contains('轻译.exe') -or (-not $taskListed.Contains('轻译.runtimeconfig.json') -and -not $taskListed.Contains('轻译.exe.config')) -or -not $taskListed.Contains('update-install.ps1')) { throw 'Required program files are absent.' }
+    if (-not $taskListed.Contains('大肥译.exe') -or -not $taskListed.Contains('大肥译.runtimeconfig.json') -or -not $taskListed.Contains('update-install.ps1')) { throw 'Required program files are absent.' }
     if ($WaitProcessId -gt 0) {
         $taskRunning=Get-Process -Id $WaitProcessId -ErrorAction SilentlyContinue
         if ($taskRunning) {
-            if ($taskRunning.Path -ne $taskProgram) { throw 'Update process does not match the installed program.' }
+            if ($taskRunning.Path -ne $taskProgram -and $taskRunning.Path -ne $taskLegacyProgram) { throw 'Update process does not match the installed program.' }
             if (-not $taskRunning.WaitForExit(120000)) { throw 'The application did not close. No program files were changed.' }
         }
     }

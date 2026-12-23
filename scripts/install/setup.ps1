@@ -7,8 +7,8 @@
 $ErrorActionPreference = 'Stop'
 $packageRoot = [IO.Path]::GetFullPath($PSScriptRoot)
 $targetRoot = [IO.Path]::GetFullPath($InstallDirectory)
-$programSource = Join-Path $packageRoot '轻译.exe'
-$programTarget = Join-Path $targetRoot '轻译.exe'
+$programSource = Join-Path $packageRoot '大肥译.exe'
+$programTarget = Join-Path $targetRoot '大肥译.exe'
 if (-not (Test-Path -LiteralPath $programSource)) { throw '请从 Windows 发行包运行安装脚本，先完整解压所有文件。' }
 if ($packageRoot.TrimEnd('\') -eq $targetRoot.TrimEnd('\')) { throw '安装目标不能与解压目录相同。' }
 
@@ -20,11 +20,11 @@ foreach ($entry in $manifest.files) {
     if (-not $entryPath.StartsWith($packageRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw '发行文件路径无效。' }
     if (-not (Test-Path -LiteralPath $entryPath) -or (Get-FileHash -LiteralPath $entryPath -Algorithm SHA256).Hash -ne $entry.sha256) { throw ('发行文件损坏：' + $entry.path) }
 }
-foreach ($process in (Get-Process -Name '轻译' -ErrorAction SilentlyContinue)) {
-    if ($process.Path -eq $programTarget) { Stop-Process -Id $process.Id; if (-not $process.WaitForExit(5000)) { throw '旧版程序未退出，请关闭后重试。' } }
+foreach ($process in (Get-Process -Name '大肥译','轻译' -ErrorAction SilentlyContinue)) {
+    if ($process.Path -eq $programTarget -or $process.Path -eq (Join-Path $targetRoot '轻译.exe')) { Stop-Process -Id $process.Id; if (-not $process.WaitForExit(5000)) { throw '旧版程序未退出，请关闭后重试。' } }
 }
 New-Item -ItemType Directory -Force -Path $targetRoot | Out-Null
-foreach ($name in @('轻译.exe','轻译.deps.json','轻译.runtimeconfig.json','update-install.ps1','README.md','README.en.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','distribution-manifest.json')) {
+foreach ($name in @('大肥译.exe','大肥译.deps.json','大肥译.runtimeconfig.json','update-install.ps1','README.md','README.en.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','distribution-manifest.json')) {
     $srcFile = Join-Path $packageRoot $name
     if (Test-Path -LiteralPath $srcFile) { Copy-Item -LiteralPath $srcFile -Destination (Join-Path $targetRoot $name) -Force }
 }

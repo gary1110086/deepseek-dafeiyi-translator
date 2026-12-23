@@ -4,7 +4,7 @@
 
 **論文精読・バイリンガル執筆・デスクトップのクジラ相棒を備えた Windows ネイティブ .NET 8 翻訳プラグイン**
 
-[![Release](https://img.shields.io/badge/Version-v3.0.1-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
+[![Release](https://img.shields.io/badge/Version-v3.0.2-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square)](#使い始める)
 [![Runtime](https://img.shields.io/badge/.NET-8.0%20WPF-512BD4?style=flat-square)](#ソースからビルドテスト)
 [![License](https://img.shields.io/badge/License-MIT-1C8A68?style=flat-square)](LICENSE)
@@ -41,8 +41,8 @@
 
 ## 🚀 使い始める
 
-1. [最新リリース](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)から `DaFeiYi-Windows-x64-v3.0.1.zip` をダウンロードして展開します。
-2. **轻译.exe** を直接ダブルクリックして起動します。**Windows 起動時の自動起動・デスクトップショートカット・スタートメニュー登録**はすべて **設定 → 触发与陪伴** からワンクリックで切り替えられます。
+1. [最新リリース](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)から `DaFeiYi-Windows-x64-v3.0.2.zip` をダウンロードして展開します。
+2. **大肥译.exe** を直接ダブルクリックして起動します。**Windows 起動時の自動起動・デスクトップショートカット・スタートメニュー登録**はすべて **設定 → 触发与陪伴** からワンクリックで切り替えられます。
 3. **設定 → 接続とモデル**で API キーを入力するか、アプリ内ウィンドウから DeepSeek Web アカウントにログインしてください。
 
 > **動作環境**：Windows 10/11 x64、[.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)（Web モードは Edge WebView2 Runtime が必要）。

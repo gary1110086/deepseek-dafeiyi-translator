@@ -1,7 +1,7 @@
 ﻿param([switch]$Test,[string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $taskRepoRoot = Split-Path -Parent $PSScriptRoot
-$taskOut = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { [IO.Path]::GetFullPath((Join-Path $taskRepoRoot '..\轻译')) }
+$taskOut = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { [IO.Path]::GetFullPath((Join-Path $taskRepoRoot '..\大肥译')) }
 
 $taskDotnet = $null
 $localDotnet = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet\dotnet.exe'
@@ -23,4 +23,4 @@ if (Test-Path -LiteralPath $taskAssetsDst) { Remove-Item -LiteralPath $taskAsset
 Copy-Item -LiteralPath (Join-Path $taskRepoRoot 'Assets') -Destination $taskOut -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install\update-install.ps1') -Destination (Join-Path $taskOut 'update-install.ps1') -Force
 
-Write-Output ('Built: ' + (Join-Path $taskOut '轻译.exe'))
+Write-Output ('Built: ' + (Join-Path $taskOut '大肥译.exe'))

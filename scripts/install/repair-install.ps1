@@ -14,8 +14,8 @@ foreach($taskPath in @($taskTarget,$taskReport)) {
     if($taskPath -eq $taskProfile -or $taskPath.StartsWith($taskProfile+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Installation and recovery reports must be outside user data.' }
 }
 if($taskReport -eq $taskPackage -or $taskReport.StartsWith($taskPackage+'\',[StringComparison]::OrdinalIgnoreCase) -or $taskReport -eq $taskTarget -or $taskReport.StartsWith($taskTarget+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Recovery reports must be outside package and installation directories.' }
-$taskProgram=Join-Path $taskTarget '轻译.exe'
-if(@(Get-Process -Name '轻译' -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $taskProgram}).Count) { throw 'Exit DaFeiYi normally before repairing. No files were changed.' }
+$taskProgram=Join-Path $taskTarget '大肥译.exe'
+if(@(Get-Process -Name '大肥译','轻译' -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $taskProgram -or $_.Path -eq (Join-Path $taskTarget '轻译.exe')}).Count) { throw 'Exit DaFeiYi normally before repairing. No files were changed.' }
 $taskStatus=Get-MpComputerStatus
 if(-not $taskStatus.AntivirusEnabled -or -not $taskStatus.RealTimeProtectionEnabled) { throw 'Enable Microsoft Defender and real-time protection before repairing.' }
 $taskPlatforms=Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform'

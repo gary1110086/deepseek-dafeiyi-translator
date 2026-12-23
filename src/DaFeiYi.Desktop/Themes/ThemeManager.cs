@@ -30,7 +30,7 @@ public static class ThemeManager
     public static bool IsInk => EffectiveTheme == "ink";
     public static event Action? ThemeChanged;
 
-    private static Uri PackUri(string rel) => new($"pack://application:,,,/轻译;component/{rel}", UriKind.Absolute);
+    private static Uri PackUri(string rel) => new($"pack://application:,,,/大肥译;component/{rel}", UriKind.Absolute);
 
     public static void Initialize(WpfApplication app, string preference)
     {
