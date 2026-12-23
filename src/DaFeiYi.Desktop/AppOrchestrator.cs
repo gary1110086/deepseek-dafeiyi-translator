@@ -141,8 +141,30 @@ public sealed class AppOrchestrator : IDisposable
         Reader.TargetLanguageRequested += ChangeTargetLanguage;
         Reader.PolishStyleRequested += ChangePolishStyle;
         Reader.ThemeRequested += ChangeTheme;
-        Reader.SerifRequested += v => { _settings.SerifReading = v; Reader.ApplySettings(_settings); _termBook?.UpdateSettings(_settings); SaveQuietly(); };
-        Reader.TypographyChanged += (sz, sp) => { _settings.ReadingFontSize = sz; _settings.ReadingLineSpacing = sp; Reader.ApplySettings(_settings); _termBook?.UpdateSettings(_settings); SaveQuietly(); };
+        Reader.FontFamilyRequested += font =>
+        {
+            _settings.ReadingFontFamily = font;
+            _settings.SerifReading = FontPresets.IsSerifPreset(font);
+            Reader.ApplySettings(_settings);
+            _termBook?.UpdateSettings(_settings);
+            SaveQuietly();
+        };
+        Reader.TypographyChanged += (sz, sp) =>
+        {
+            _settings.ReadingFontSize = sz;
+            _settings.ReadingLineSpacing = sp;
+            Reader.ApplySettings(_settings);
+            _termBook?.UpdateSettings(_settings);
+            SaveQuietly();
+        };
+        Reader.WatermarkRequested += (enabled, opacity, art) =>
+        {
+            _settings.PaperWatermark = enabled;
+            _settings.WatermarkOpacity = opacity;
+            if (!string.IsNullOrWhiteSpace(art)) _settings.BackgroundTheme = art;
+            Reader.ApplySettings(_settings);
+            SaveQuietly();
+        };
         Reader.SpeechPreferencesChanged += (v, r) => { _settings.SpeechVoice = v; _settings.SpeechRate = r; Reader.ApplySettings(_settings); SaveQuietly(); };
         Reader.ServiceRequested += ChangeService;
         Reader.TriggerModeRequested += m => ChangeMode(m, false);
@@ -276,8 +298,8 @@ public sealed class AppOrchestrator : IDisposable
         }
         menu.Items.Add(_trayDirection);
 
-        _trayTheme = new Forms.ToolStripMenuItem("纸感主题");
-        foreach (var (lbl, th) in new[] { ("晨纸 Paper", "paper"), ("墨夜 Ink", "ink"), ("跟随系统", "system") })
+        _trayTheme = new Forms.ToolStripMenuItem("大肥鱼皮肤");
+        foreach (var (lbl, th) in new[] { ("海盐肥鱼 Ocean", "ocean"), ("晨汐宣纸 Paper", "paper"), ("深海墨夜 Ink", "ink"), ("跟随系统", "system") })
         {
             string theme = th;
             var it = TrayItem(lbl, () => ChangeTheme(theme));
@@ -328,11 +350,11 @@ public sealed class AppOrchestrator : IDisposable
         foreach (var (k, it) in _themeItems) it.Checked = _settings.UiTheme == k;
         if (_trayMode is not null) _trayMode.Text = "工作模式 · " + (_settings.Mode switch { "companion" => "陪伴", "clipboard" => "剪贴板", "auto" => "自动", _ => "小胶囊" });
         if (_trayDirection is not null) _trayDirection.Text = "翻译方向 · " + LanguageEngine.TargetShort(_settings.TargetLanguage);
-        if (_trayTheme is not null) _trayTheme.Text = "纸感主题 · " + (_settings.UiTheme switch { "paper" => "晨纸", "ink" => "墨夜", _ => "自动" });
+        if (_trayTheme is not null) _trayTheme.Text = "大肥鱼皮肤 · " + (_settings.UiTheme switch { "ocean" => "海盐", "paper" => "晨纸", "ink" => "墨夜", _ => "自动" });
         if (_trayService is not null) _trayService.Text = "连接 · " + (_settings.Service == "web" ? "官网" : "API");
         if (_trayResident is not null) _trayResident.Checked = _settings.ResidentOrb;
         if (_trayPause is not null) { _trayPause.Checked = !_settings.Enabled; _trayPause.Text = _settings.Enabled ? "暂停自动识别" : "恢复自动识别"; }
-        _tray.Text = "大肥译 v2.0 · " + IdleCaption;
+        _tray.Text = $"大肥译 v{AppMeta.Version} · " + IdleCaption;
     }
 
     private void SaveQuietly() { try { SettingsStore.Save(_settings, _settingsPath); } catch { } }
@@ -421,6 +443,8 @@ public sealed class AppOrchestrator : IDisposable
             next.OrbX = _settings.OrbX; next.OrbY = _settings.OrbY;
             if (next.ReadingFontSize == opened.ReadingFontSize) next.ReadingFontSize = _settings.ReadingFontSize;
             if (Math.Abs(next.ReadingLineSpacing - opened.ReadingLineSpacing) < 0.01) next.ReadingLineSpacing = _settings.ReadingLineSpacing;
+            if (next.ReadingFontFamily == opened.ReadingFontFamily) next.ReadingFontFamily = _settings.ReadingFontFamily;
+            if (next.WatermarkOpacity == opened.WatermarkOpacity) next.WatermarkOpacity = _settings.WatermarkOpacity;
             if (next.SpeechVoice == opened.SpeechVoice) next.SpeechVoice = _settings.SpeechVoice;
             if (next.SpeechRate == opened.SpeechRate) next.SpeechRate = _settings.SpeechRate;
             bool keysChanged = next.SelectionKey != _settings.SelectionKey || next.ClipboardKey != _settings.ClipboardKey || next.OcrKey != _settings.OcrKey;
@@ -712,6 +736,7 @@ public sealed class AppOrchestrator : IDisposable
             {
                 Reader.SetAnswer(header + answer);
                 Reader.SetBusy(false, $"{PromptEngine.ProviderCaption(snap)} · {LanguageEngine.DirectionMeta(snap, _selectedText, mode)} · {sec:0.0}s");
+                Reader.SetVisualState("success");
                 if (mode == TranslateMode.Followup)
                 {
                     _conversation.Add(new() { ["role"] = "user", ["content"] = question ?? "" });

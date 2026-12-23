@@ -1,38 +1,59 @@
 <Window x:Class="DaFeiYi.Desktop.Views.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="大肥译 · 设置" Width="700" Height="580" MinWidth="640" MinHeight="500"
+        Title="大肥译 · 设置" Width="760" Height="636" MinWidth="680" MinHeight="540"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
         Background="Transparent" WindowStartupLocation="CenterScreen">
-    <Border Margin="10" CornerRadius="14" Background="{DynamicResource Surface.Canvas}"
-            BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1">
+    <Border Margin="10" CornerRadius="16" Background="{DynamicResource Surface.Canvas}"
+            BorderBrush="{DynamicResource Border.Accent}" BorderThickness="1.1">
         <Border.Effect>
-            <DropShadowEffect Color="{DynamicResource Color.Shadow}" BlurRadius="24" ShadowDepth="6" Opacity="0.18" />
+            <DropShadowEffect Color="{DynamicResource Color.Shadow}" BlurRadius="26" ShadowDepth="6" Opacity="0.20" />
         </Border.Effect>
         <Grid ClipToBounds="True">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="172" />
+                <ColumnDefinition Width="196" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Left Rail: 3 Clean Groups -->
-            <Border x:Name="LeftRail" Grid.Column="0" Padding="14,16" CornerRadius="13,0,0,13"
+            <!-- Left Rail: DaFeiYi Hero Banner + 3 Clean Groups -->
+            <Border x:Name="LeftRail" Grid.Column="0" Padding="13,14" CornerRadius="15,0,0,15"
                     Background="{DynamicResource Surface.Subtle}"
                     BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="0,0,1,0">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top">
-                        <StackPanel Orientation="Horizontal" Margin="4,0,0,16">
-                            <Border Width="34" Height="34" CornerRadius="17" Background="{DynamicResource Surface.Elevated}"
-                                    BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1" Margin="0,0,9,0">
-                                <Image x:Name="BrandPortrait" Stretch="Uniform" />
-                            </Border>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="大肥译" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
-                                <TextBlock Text="v2.0 · 学术精读" FontSize="10" Foreground="{DynamicResource Text.Muted}" Margin="0,1,0,0" />
-                            </StackPanel>
-                        </StackPanel>
+                        <!-- DaFeiYi Signature Hero Card -->
+                        <Border CornerRadius="12" Margin="0,0,0,14" ClipToBounds="True"
+                                Background="{DynamicResource Hero.Brush}"
+                                BorderBrush="{DynamicResource Border.Accent}" BorderThickness="1">
+                            <Grid>
+                                <Path Data="M 0,24 Q 44,10 92,22 T 190,18 L 190,34 L 0,34 Z"
+                                      Height="18" Stretch="Fill" VerticalAlignment="Bottom"
+                                      Fill="{DynamicResource Wave.Fill}" IsHitTestVisible="False" />
+                                <StackPanel Margin="10,12,10,12" HorizontalAlignment="Center">
+                                    <Border Width="48" Height="48" CornerRadius="24" HorizontalAlignment="Center"
+                                            Background="{DynamicResource Surface.Elevated}"
+                                            BorderBrush="{DynamicResource Accent.Primary}" BorderThickness="1.6">
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="{DynamicResource Badge.Glow}" BlurRadius="12" ShadowDepth="0" Opacity="0.26" />
+                                        </Border.Effect>
+                                        <Ellipse Width="42" Height="42">
+                                            <Ellipse.Fill>
+                                                <ImageBrush x:Name="BrandPortraitBrush" Stretch="UniformToFill" />
+                                            </Ellipse.Fill>
+                                        </Ellipse>
+                                    </Border>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+                                        <TextBlock Text="大肥译" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
+                                        <Border Margin="5,0,0,0" Padding="5,1" CornerRadius="6" Background="{DynamicResource Accent.Primary}" VerticalAlignment="Center">
+                                            <TextBlock Text="v2.1" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Foreground}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="你的学术与双语阅读伙伴" FontSize="10" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" Margin="0,3,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
 
-                        <Button x:Name="NavRead" Content="阅读与语言" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Margin="0,0,0,4" Click="OnNavRead" />
+                        <Button x:Name="NavRead" Content="阅读与外观" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Margin="0,0,0,4" Click="OnNavRead" />
                         <Button x:Name="NavConn" Content="连接与模型" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Margin="0,0,0,4" Click="OnNavConn" />
                         <Button x:Name="NavTrig" Content="触发与陪伴" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Click="OnNavTrig" />
                     </StackPanel>
@@ -40,7 +61,7 @@
                     <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom">
                         <Border Height="1" Background="{DynamicResource Border.Hairline}" Margin="0,0,0,10" />
                         <Button Content="体验划词示例" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" FontSize="11" Padding="10,6" Click="OnOpenDemo" />
-                        <Button x:Name="BtnUpdateCheck" Content="检查更新 · v2.0.0" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" FontSize="11" Padding="10,6" Click="OnCheckUpdate" />
+                        <Button x:Name="BtnUpdateCheck" Content="检查更新 · v2.1.0" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" FontSize="11" Padding="10,6" Click="OnCheckUpdate" />
                         <TextBlock x:Name="UpdateNote" Visibility="Collapsed" FontSize="10" Foreground="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Margin="10,4,4,0" />
                     </StackPanel>
                 </DockPanel>
@@ -58,26 +79,176 @@
                 <DockPanel x:Name="TopDrag" Grid.Row="0" Margin="20,14,14,10" Background="Transparent">
                     <Button DockPanel.Dock="Right" Content="×" Style="{StaticResource IconButton}" FontSize="17" Click="OnClose" />
                     <StackPanel>
-                        <TextBlock x:Name="PageTitle" Text="阅读与语言" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
-                        <TextBlock x:Name="PageSubtitle" Text="主题纸感、排印风格与翻译润色偏好" FontSize="11" Foreground="{DynamicResource Text.Muted}" Margin="0,2,0,0" />
+                        <TextBlock x:Name="PageTitle" Text="阅读与外观" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
+                        <TextBlock x:Name="PageSubtitle" Text="大肥鱼专属皮肤、自由字体排印与实时效果预览" FontSize="11" Foreground="{DynamicResource Text.Muted}" Margin="0,2,0,0" />
                     </StackPanel>
                 </DockPanel>
 
-                <!-- Group 1: Reading & Language -->
+                <!-- Group 1: Reading & Visual Craft -->
                 <ScrollViewer x:Name="PageRead" Grid.Row="1" Margin="20,0,14,0" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,4,6,14">
-                        <TextBlock Text="界面纸感主题（实时预览）" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,8" />
-                        <UniformGrid Columns="3" Margin="0,0,0,14">
-                            <Border x:Name="CardPaper" Margin="0,0,6,0" Padding="10,9" CornerRadius="10" Cursor="Hand" Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5" MouseLeftButtonUp="OnThemePaper">
-                                <StackPanel HorizontalAlignment="Center"><TextBlock Text="☀ 晨纸" FontWeight="SemiBold" HorizontalAlignment="Center" /><TextBlock Text="浅色暖宣纸" FontSize="10" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,2,0,0" /></StackPanel>
+                        <TextBlock Text="大肥鱼主题皮肤（点击实时切换）" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,8" />
+                        <UniformGrid Columns="4" Margin="0,0,0,14">
+                            <!-- Ocean Whale Skin -->
+                            <Border x:Name="CardOcean" Margin="0,0,5,0" Padding="8,8" CornerRadius="11" Cursor="Hand"
+                                    Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.6"
+                                    MouseLeftButtonUp="OnThemeOcean">
+                                <StackPanel>
+                                    <Border Height="32" CornerRadius="7" Background="#F2F8FC" BorderBrush="#CBE2F0" BorderThickness="1" Margin="0,0,0,6" ClipToBounds="True">
+                                        <Grid>
+                                            <Border Height="11" VerticalAlignment="Top" Background="#DEF0FA" />
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="5,3,0,0">
+                                                <Ellipse Width="5" Height="5" Fill="#157FA4" />
+                                                <Border Width="18" Height="3.5" CornerRadius="1.5" Background="#157FA4" Margin="3,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <Border Margin="5,15,5,4" CornerRadius="4" Background="#FFFFFF" />
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock Text="🌊 海盐肥鱼" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="海洋轻透插件" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,1,0,0" />
+                                </StackPanel>
                             </Border>
-                            <Border x:Name="CardInk" Margin="3,0" Padding="10,9" CornerRadius="10" Cursor="Hand" Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5" MouseLeftButtonUp="OnThemeInk">
-                                <StackPanel HorizontalAlignment="Center"><TextBlock Text="☾ 墨夜" FontWeight="SemiBold" HorizontalAlignment="Center" /><TextBlock Text="深靛夜读" FontSize="10" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,2,0,0" /></StackPanel>
+
+                            <!-- Paper Skin -->
+                            <Border x:Name="CardPaper" Margin="2.5,0" Padding="8,8" CornerRadius="11" Cursor="Hand"
+                                    Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.6"
+                                    MouseLeftButtonUp="OnThemePaper">
+                                <StackPanel>
+                                    <Border Height="32" CornerRadius="7" Background="#FAF8F4" BorderBrush="#E3DDD2" BorderThickness="1" Margin="0,0,0,6" ClipToBounds="True">
+                                        <Grid>
+                                            <Border Height="11" VerticalAlignment="Top" Background="#EDF4F7" />
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="5,3,0,0">
+                                                <Ellipse Width="5" Height="5" Fill="#1D638A" />
+                                                <Border Width="18" Height="3.5" CornerRadius="1.5" Background="#1D638A" Margin="3,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <Border Margin="5,15,5,4" CornerRadius="4" Background="#FFFEFC" />
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock Text="☀ 晨汐宣纸" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="暖调学术宣纸" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,1,0,0" />
+                                </StackPanel>
                             </Border>
-                            <Border x:Name="CardSystem" Margin="6,0,0,0" Padding="10,9" CornerRadius="10" Cursor="Hand" Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5" MouseLeftButtonUp="OnThemeSystem">
-                                <StackPanel HorizontalAlignment="Center"><TextBlock Text="◐ 自动" FontWeight="SemiBold" HorizontalAlignment="Center" /><TextBlock Text="跟随系统" FontSize="10" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,2,0,0" /></StackPanel>
+
+                            <!-- Ink Skin -->
+                            <Border x:Name="CardInk" Margin="2.5,0" Padding="8,8" CornerRadius="11" Cursor="Hand"
+                                    Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.6"
+                                    MouseLeftButtonUp="OnThemeInk">
+                                <StackPanel>
+                                    <Border Height="32" CornerRadius="7" Background="#101823" BorderBrush="#29384D" BorderThickness="1" Margin="0,0,0,6" ClipToBounds="True">
+                                        <Grid>
+                                            <Border Height="11" VerticalAlignment="Top" Background="#172A40" />
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="5,3,0,0">
+                                                <Ellipse Width="5" Height="5" Fill="#6BD2E3" />
+                                                <Border Width="18" Height="3.5" CornerRadius="1.5" Background="#6BD2E3" Margin="3,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <Border Margin="5,15,5,4" CornerRadius="4" Background="#151F2C" />
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock Text="☾ 深海墨夜" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="深海微光夜读" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,1,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- System Auto -->
+                            <Border x:Name="CardSystem" Margin="5,0,0,0" Padding="8,8" CornerRadius="11" Cursor="Hand"
+                                    Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.6"
+                                    MouseLeftButtonUp="OnThemeSystem">
+                                <StackPanel>
+                                    <Border Height="32" CornerRadius="7" BorderBrush="{DynamicResource Border.Strong}" BorderThickness="1" Margin="0,0,0,6" ClipToBounds="True">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Background="#E7F4FC" />
+                                            <Border Grid.Column="1" Background="#142030" />
+                                            <Ellipse Grid.ColumnSpan="2" Width="10" Height="10" Fill="#157FA4" Stroke="#FFFFFF" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock Text="◐ 跟随系统" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="自动切换明暗" FontSize="9.5" Foreground="{DynamicResource Text.Muted}" HorizontalAlignment="Center" Margin="0,1,0,0" />
+                                </StackPanel>
                             </Border>
                         </UniformGrid>
+
+                        <!-- Typography Controls -->
+                        <TextBlock Text="阅读字体与排印" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,7" />
+                        <ComboBox x:Name="CmbFontFamily" Margin="0,0,0,10" SelectionChanged="OnTypographyControlChanged">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Label}" FontFamily="{Binding PreviewFont}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="170" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <DockPanel Margin="0,0,0,4">
+                                    <Border DockPanel.Dock="Right" Padding="7,1" CornerRadius="6" Background="{DynamicResource Accent.Soft}">
+                                        <TextBlock x:Name="TxtFontSizeVal" Text="15 px" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Primary}" />
+                                    </Border>
+                                    <TextBlock Text="正文字号（12 – 24 px）" FontSize="11.5" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <Slider x:Name="SldFontSize" Minimum="12" Maximum="24" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnFontSliderChanged" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="阅读行距" FontSize="11.5" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="CmbLineSpacing" SelectionChanged="OnTypographyControlChanged" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Live Typography & Skin Preview Card -->
+                        <Border x:Name="PreviewCard" CornerRadius="12" Margin="0,0,0,14" ClipToBounds="True"
+                                Background="{DynamicResource Surface.ReadingCard}"
+                                BorderBrush="{DynamicResource Border.Accent}" BorderThickness="1">
+                            <Grid MinHeight="88">
+                                <Image x:Name="PreviewWatermark" Width="88" Height="88" Stretch="Uniform"
+                                       HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,4,0"
+                                       Opacity="0.16" IsHitTestVisible="False">
+                                    <Image.OpacityMask>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.85,0.85">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.0" />
+                                            <GradientStop Color="#99FFFFFF" Offset="0.55" />
+                                            <GradientStop Color="#FFFFFFFF" Offset="1.0" />
+                                        </LinearGradientBrush>
+                                    </Image.OpacityMask>
+                                </Image>
+                                <StackPanel Margin="12,9,12,8">
+                                    <DockPanel Margin="0,0,0,4">
+                                        <TextBlock x:Name="TxtPreviewMeta" DockPanel.Dock="Right" Text="思源宋体 · 15 px" FontSize="10" Foreground="{DynamicResource Accent.Primary}" />
+                                        <TextBlock Text="实时排印预览" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Text.Muted}" />
+                                    </DockPanel>
+                                    <RichTextBox x:Name="PreviewDocBox" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                                                 IsHitTestVisible="False" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- DaFeiYi Watermark Artwork & Strength -->
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="大肥鱼浮窗立绘" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,5" />
+                                <ComboBox x:Name="CmbWatermarkArt" SelectionChanged="OnTypographyControlChanged" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <DockPanel Margin="0,0,0,5">
+                                    <TextBlock x:Name="TxtWatermarkVal" DockPanel.Dock="Right" Text="16%" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Primary}" />
+                                    <TextBlock Text="立绘融合透明度" FontSize="12" FontWeight="SemiBold" />
+                                </DockPanel>
+                                <Slider x:Name="SldWatermarkOpacity" Minimum="0" Maximum="35" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnWatermarkSliderChanged" />
+                            </StackPanel>
+                        </Grid>
 
                         <UniformGrid Columns="2" Margin="0,0,0,12">
                             <StackPanel Margin="0,0,8,0">
@@ -90,19 +261,6 @@
                             </StackPanel>
                         </UniformGrid>
 
-                        <UniformGrid Columns="2" Margin="0,0,0,12">
-                            <StackPanel Margin="0,0,8,0">
-                                <TextBlock Text="正文字号" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,5" />
-                                <ComboBox x:Name="CmbFontSize" />
-                            </StackPanel>
-                            <StackPanel Margin="8,0,0,0">
-                                <TextBlock Text="阅读行距" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,5" />
-                                <ComboBox x:Name="CmbLineSpacing" />
-                            </StackPanel>
-                        </UniformGrid>
-
-                        <CheckBox x:Name="ChkSerif" Content="学术衬线正文字体（Georgia + 宋体排印）" Margin="0,2,0,7" />
-                        <CheckBox x:Name="ChkWatermark" Content="浮窗右下角显示轻透明大肥鱼水印" Margin="0,0,0,7" />
                         <CheckBox x:Name="ChkTerms" Content="翻译时参考我收藏的常用译法（笔记留在本机）" Margin="0,0,0,12" />
 
                         <Expander Header="自定义翻译 / 解释 / 润色提示词">
@@ -127,7 +285,6 @@
                             <RadioButton x:Name="RadWeb" GroupName="svc" Content="DeepSeek 官网账号" Checked="OnServiceToggle" />
                         </StackPanel>
 
-                        <!-- API Config -->
                         <StackPanel x:Name="PanelApi">
                             <TextBlock Text="API Key（Windows DPAPI 本机加密）" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,5" />
                             <PasswordBox x:Name="PwdApiKey" Margin="0,0,0,10" />
@@ -145,7 +302,6 @@
                             <ComboBox x:Name="CmbVisionModel" IsEditable="True" Margin="0,0,0,10" />
                         </StackPanel>
 
-                        <!-- Website Config -->
                         <Border x:Name="PanelWeb" Visibility="Collapsed" Padding="12" CornerRadius="10" Margin="0,0,0,10"
                                 Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1">
                             <StackPanel>
@@ -191,7 +347,7 @@
                                 <TextBlock Text="剪贴板 Ctrl+Alt+" FontSize="11" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" Margin="0,0,4,0" />
                                 <ComboBox x:Name="CmbKeyClip" Width="62" />
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,14,6">
                                 <TextBlock Text="识字 Ctrl+Alt+" FontSize="11" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" Margin="0,0,4,0" />
                                 <ComboBox x:Name="CmbKeyOcr" Width="62" />
                             </StackPanel>
@@ -218,7 +374,7 @@
                 <!-- Footer -->
                 <Border Grid.Row="2" Padding="20,10,16,12" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="0,1,0,0">
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="保存并应用" Style="{StaticResource PrimaryButton}" Padding="16,7" Click="OnSave" />
+                        <Button DockPanel.Dock="Right" Content="保存并应用" Style="{StaticResource PrimaryButton}" Padding="18,7" Click="OnSave" />
                         <TextBlock x:Name="TxtFeedback" Text="配置保存在本机 · API Key 已加密" FontSize="11" Foreground="{DynamicResource Text.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
                     </DockPanel>
                 </Border>

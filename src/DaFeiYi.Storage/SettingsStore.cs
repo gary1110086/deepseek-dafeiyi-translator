@@ -38,9 +38,14 @@ public static class SettingsStore
             s.EdgeHide = GetBool(root, "edgeHide", s.EdgeHide);
             s.HideIdleCaption = GetBool(root, "hideIdleCaption", s.HideIdleCaption);
 
-            s.UiTheme = GetStr(root, "uiTheme", s.UiTheme);
+            s.UiTheme = GetStr(root, "uiTheme", "system");
             s.SerifReading = GetBool(root, "serifReading", s.SerifReading);
+            string loadedFont = GetStr(root, "readingFontFamily", "");
+            s.ReadingFontFamily = string.IsNullOrWhiteSpace(loadedFont)
+                ? (s.SerifReading ? FontPresets.DefaultId : "system")
+                : loadedFont;
             s.PaperWatermark = GetBool(root, "paperWatermark", s.PaperWatermark);
+            s.WatermarkOpacity = GetInt(root, "watermarkOpacity", s.WatermarkOpacity);
             s.BackgroundTheme = GetStr(root, "backgroundTheme", s.BackgroundTheme);
             s.BackgroundPath = GetStr(root, "backgroundPath", s.BackgroundPath);
             s.BackgroundStrength = GetInt(root, "backgroundStrength", s.BackgroundStrength);
@@ -111,7 +116,9 @@ public static class SettingsStore
             ["hideIdleCaption"] = s.HideIdleCaption,
             ["uiTheme"] = s.UiTheme,
             ["serifReading"] = s.SerifReading,
+            ["readingFontFamily"] = s.ReadingFontFamily,
             ["paperWatermark"] = s.PaperWatermark,
+            ["watermarkOpacity"] = s.WatermarkOpacity,
             ["backgroundTheme"] = s.BackgroundTheme,
             ["backgroundPath"] = s.BackgroundPath,
             ["backgroundStrength"] = s.BackgroundStrength,

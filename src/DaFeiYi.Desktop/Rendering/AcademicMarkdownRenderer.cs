@@ -67,12 +67,22 @@ internal sealed class DelimitedMathParser : InlineParser
 
 public static class AcademicMarkdownRenderer
 {
-    private static readonly WpfFontFamily SansFont = new("Segoe UI Variable, Microsoft YaHei UI, Segoe UI");
-    private static readonly WpfFontFamily SerifFont = new("Georgia, Songti SC, Microsoft YaHei UI");
+    private static readonly WpfFontFamily SansFont = new("Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI");
     private static readonly WpfFontFamily MonoFont = new("Cascadia Code, Consolas");
+    private static readonly Dictionary<string, WpfFontFamily> FontCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly MarkdownPipeline Pipeline = BuildPipeline();
     private static readonly Dictionary<string, DrawingImage> MathCache = new(StringComparer.Ordinal);
     private static readonly LinkedList<string> RecentMath = new();
+
+    public static WpfFontFamily ResolveReadingFont(AppSettings settings)
+    {
+        string id = FontPresets.NormalizeId(settings.ReadingFontFamily, settings.SerifReading);
+        string stack = FontPresets.ResolveStack(id);
+        if (FontCache.TryGetValue(stack, out var cached)) return cached;
+        var ff = new WpfFontFamily(stack);
+        FontCache[stack] = ff;
+        return ff;
+    }
 
     private static MarkdownPipeline BuildPipeline()
     {
@@ -84,13 +94,13 @@ public static class AcademicMarkdownRenderer
     public static FlowDocument Render(string? raw, double width, AppSettings settings)
     {
         var fg = ThemeManager.Brush("Text.Primary");
-        double fontSize = Math.Clamp(settings.ReadingFontSize, 12, 22);
+        double fontSize = Math.Clamp(settings.ReadingFontSize, 12, 24);
         double lineHeight = fontSize * Math.Clamp(settings.ReadingLineSpacing, 1.4, 2.0);
         var doc = new FlowDocument
         {
             PagePadding = new Thickness(0),
             FontSize = fontSize,
-            FontFamily = settings.SerifReading ? SerifFont : SansFont,
+            FontFamily = ResolveReadingFont(settings),
             Foreground = fg,
             LineHeight = lineHeight
         };
@@ -333,8 +343,8 @@ public static class AcademicMarkdownRenderer
     private static DrawingImage RenderFormula(string latex, bool display, double fontSize)
     {
         if (string.IsNullOrWhiteSpace(latex) || latex.Length > 2500) throw new InvalidOperationException("Formula too long");
-        double mathScale = Math.Clamp(fontSize * 1.18, 15, 24);
-        string key = $"{(ThemeManager.IsInk ? 'I' : 'P')}|{(display ? 'D' : 'I')}|{(int)mathScale}|{latex}";
+        double mathScale = Math.Clamp(fontSize * 1.18, 15, 26);
+        string key = $"{ThemeManager.EffectiveTheme}|{(display ? 'D' : 'I')}|{(int)mathScale}|{latex}";
         if (MathCache.TryGetValue(key, out var cached)) { RecentMath.Remove(key); RecentMath.AddFirst(key); return cached; }
 
         var fg = ThemeManager.Brush("Text.Primary");

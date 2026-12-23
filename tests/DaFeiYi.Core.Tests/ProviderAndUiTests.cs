@@ -81,15 +81,24 @@ public sealed class ProviderAndUiTests
             try
             {
                 var app = System.Windows.Application.Current ?? new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
-                ThemeManager.Initialize(app, "paper");
+                ThemeManager.Initialize(app, "ocean");
+                Assert.Equal("ocean", ThemeManager.EffectiveTheme);
                 Assert.False(ThemeManager.IsInk);
+                Assert.True(FontCatalog.All().Count >= FontPresets.All.Count);
 
-                var s = new AppSettings { UiTheme = "paper", SerifReading = true };
-                var docPaper = AcademicMarkdownRenderer.Render("## 标题\n\n**加粗** 与行内公式 $E=mc^2$。\n\n$$\\tau_{SOT} = \\mathbf{m} \\times \\boldsymbol{\\sigma}$$\n\n| A | B |\n|---|---|\n| 1 | 2 |", 380, s);
-                Assert.True(docPaper.Blocks.Count >= 4);
+                var s = new AppSettings { UiTheme = "ocean", ReadingFontFamily = "noto-serif", ReadingFontSize = 16, WatermarkOpacity = 18 };
+                var docOcean = AcademicMarkdownRenderer.Render("## 标题\n\n**加粗** 与行内公式 $E=mc^2$。\n\n$$\\tau_{SOT} = \\mathbf{m} \\times \\boldsymbol{\\sigma}$$\n\n| A | B |\n|---|---|\n| 1 | 2 |", 380, s);
+                Assert.True(docOcean.Blocks.Count >= 4);
+
+                ThemeManager.Apply(app, "paper");
+                Assert.Equal("paper", ThemeManager.EffectiveTheme);
+                s.ReadingFontFamily = "kaiti";
+                var docPaper = AcademicMarkdownRenderer.Render("楷体排印与公式 $\\alpha + \\beta$", 380, s);
+                Assert.True(docPaper.Blocks.Count >= 1);
 
                 ThemeManager.Apply(app, "ink");
                 Assert.True(ThemeManager.IsInk);
+                s.ReadingFontFamily = "Cambria";
                 var docInk = AcademicMarkdownRenderer.Render("行内 \\(\\alpha + \\beta\\) 与 `code`", 380, s);
                 Assert.True(docInk.Blocks.Count >= 1);
 
@@ -98,6 +107,11 @@ public sealed class ProviderAndUiTests
                 reader.ApplySettings(s);
                 reader.SetSource("spin-orbit torque");
                 reader.SetAnswer("自旋轨道力矩 $E=mc^2$");
+                reader.ToggleAaPopover();
+                Assert.True(reader.SpeechMenuOpen);
+                reader.CloseAaPopover();
+                Assert.False(reader.SpeechMenuOpen);
+                reader.SetVisualState("success");
                 Assert.Equal("spin-orbit torque", reader.SourceText);
 
                 var settingsWin = new SettingsWindow(s, _ => { });

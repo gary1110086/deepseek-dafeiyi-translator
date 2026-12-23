@@ -6,6 +6,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using DaFeiYi.Core;
 using DaFeiYi.Platform;
 using Microsoft.Win32;
 using Drawing = System.Drawing;
@@ -25,7 +26,7 @@ public static class ThemeManager
     private static ResourceDictionary? _activePalette;
     private static string _preference = "system";
 
-    public static string EffectiveTheme { get; private set; } = "paper";
+    public static string EffectiveTheme { get; private set; } = "ocean";
     public static bool IsInk => EffectiveTheme == "ink";
     public static event Action? ThemeChanged;
 
@@ -50,7 +51,13 @@ public static class ThemeManager
         if (_activePalette is not null && EffectiveTheme == effective) return;
         EffectiveTheme = effective;
 
-        var next = new ResourceDictionary { Source = PackUri($"Themes/{(effective == "ink" ? "InkTheme" : "PaperTheme")}.xaml") };
+        string file = effective switch
+        {
+            "ink" => "InkTheme",
+            "paper" => "PaperTheme",
+            _ => "OceanTheme"
+        };
+        var next = new ResourceDictionary { Source = PackUri($"Themes/{file}.xaml") };
         if (_activePalette is not null) app.Resources.MergedDictionaries.Remove(_activePalette);
         app.Resources.MergedDictionaries.Insert(0, next);
         _activePalette = next;
@@ -93,6 +100,7 @@ public static class BrandArtwork
 {
     private static BitmapSource? _portrait;
     private static bool _portraitLoaded;
+    private static readonly Dictionary<string, BitmapSource?> Watermarks = new(StringComparer.OrdinalIgnoreCase);
 
     public static BitmapSource? PortraitImage
     {
@@ -101,38 +109,100 @@ public static class BrandArtwork
             if (!_portraitLoaded)
             {
                 _portraitLoaded = true;
-                try
-                {
-                    string path = Path.Combine(AppContext.BaseDirectory, "Assets", "Reading", "whale-portrait.png");
-                    if (File.Exists(path))
-                    {
-                        var img = new BitmapImage();
-                        img.BeginInit(); img.CacheOption = BitmapCacheOption.OnLoad;
-                        img.UriSource = new Uri(path);
-                        img.EndInit(); img.Freeze();
-                        _portrait = img;
-                    }
-                }
-                catch { }
+                _portrait = LoadScaled("whale-portrait.png", 128);
             }
             return _portrait;
         }
     }
 
-    public static BitmapSource? WatermarkImage(string themeKey)
+    public static BitmapSource? WatermarkImage(string? themeKey)
+    {
+        string key = string.IsNullOrWhiteSpace(themeKey) ? "thinking" : themeKey.Trim().ToLowerInvariant();
+        if (key == "none") return null;
+        if (Watermarks.TryGetValue(key, out var cached)) return cached;
+        string file = key switch
+        {
+            "angry" => "angry-maid.webp",
+            "portrait" => "whale-portrait.png",
+            _ => "thinking-maid.png"
+        };
+        var img = LoadScaled(file, 340);
+        Watermarks[key] = img;
+        return img;
+    }
+
+    private static BitmapSource? LoadScaled(string fileName, int decodeWidth)
     {
         try
         {
-            string file = themeKey == "angry" ? "angry-maid.webp" : "thinking-maid.png";
-            string path = Path.Combine(AppContext.BaseDirectory, "Assets", "Reading", file);
+            string path = Path.Combine(AppContext.BaseDirectory, "Assets", "Reading", fileName);
             if (!File.Exists(path)) return null;
             var img = new BitmapImage();
-            img.BeginInit(); img.CacheOption = BitmapCacheOption.OnLoad;
+            img.BeginInit();
+            img.CacheOption = BitmapCacheOption.OnLoad;
+            img.DecodePixelWidth = decodeWidth;
             img.UriSource = new Uri(path);
-            img.EndInit(); img.Freeze();
+            img.EndInit();
+            img.Freeze();
             return img;
         }
         catch { return null; }
+    }
+}
+
+public sealed record FontChoice(string Id, string Label, System.Windows.Media.FontFamily PreviewFont, bool IsPreset)
+{
+    public override string ToString() => Label;
+}
+
+public static class FontCatalog
+{
+    private static IReadOnlyList<FontChoice>? _cached;
+
+    public static IReadOnlyList<FontChoice> All()
+    {
+        if (_cached is not null) return _cached;
+        var list = new List<FontChoice>();
+        foreach (var p in FontPresets.All)
+            list.Add(new FontChoice(p.Id, p.Label, new System.Windows.Media.FontFamily(p.FontStack), true));
+
+        try
+        {
+            var zh = System.Windows.Markup.XmlLanguage.GetLanguage("zh-cn");
+            var en = System.Windows.Markup.XmlLanguage.GetLanguage("en-us");
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var systemFonts = new List<(string SortKey, FontChoice Item)>();
+
+            foreach (var ff in Fonts.SystemFontFamilies)
+            {
+                string canonical = ff.Source?.Trim() ?? "";
+                if (canonical.Length == 0 || canonical.StartsWith('@') || !seen.Add(canonical)) continue;
+                string? zhName = ff.FamilyNames.TryGetValue(zh, out var z) ? z : null;
+                string? enName = ff.FamilyNames.TryGetValue(en, out var e) ? e : null;
+                string label = !string.IsNullOrWhiteSpace(zhName) && !zhName.Equals(canonical, StringComparison.OrdinalIgnoreCase)
+                    ? $"{zhName} · {canonical}"
+                    : (!string.IsNullOrWhiteSpace(enName) ? enName : canonical);
+                bool hasCjk = !string.IsNullOrWhiteSpace(zhName) && zhName.Any(ch => ch >= 0x4E00 && ch <= 0x9FFF);
+                string sortKey = (hasCjk ? "0_" : "1_") + label;
+                systemFonts.Add((sortKey, new FontChoice(canonical, label, new System.Windows.Media.FontFamily($"{canonical}, Microsoft YaHei UI"), false)));
+            }
+
+            foreach (var (_, item) in systemFonts.OrderBy(x => x.SortKey, StringComparer.CurrentCultureIgnoreCase))
+                list.Add(item);
+        }
+        catch { }
+
+        _cached = list;
+        return _cached;
+    }
+
+    public static FontChoice FindOrFallback(string? idOrFont, bool fallbackSerif = true)
+    {
+        string norm = FontPresets.NormalizeId(idOrFont, fallbackSerif);
+        var all = All();
+        foreach (var item in all)
+            if (item.Id.Equals(norm, StringComparison.OrdinalIgnoreCase)) return item;
+        return all[0];
     }
 }
 
@@ -181,12 +251,13 @@ public static class TrayTheme
 {
     public static void Apply(Forms.ContextMenuStrip menu)
     {
-        bool ink = ThemeManager.IsInk;
-        var bg = ink ? Drawing.Color.FromArgb(28, 34, 45) : Drawing.Color.FromArgb(250, 248, 244);
-        var fg = ink ? Drawing.Color.FromArgb(236, 232, 224) : Drawing.Color.FromArgb(30, 36, 43);
-        var hover = ink ? Drawing.Color.FromArgb(42, 52, 69) : Drawing.Color.FromArgb(234, 228, 217);
-        var border = ink ? Drawing.Color.FromArgb(52, 63, 82) : Drawing.Color.FromArgb(218, 211, 199);
-        var accent = ink ? Drawing.Color.FromArgb(124, 196, 207) : Drawing.Color.FromArgb(31, 95, 139);
+        string effective = ThemeManager.EffectiveTheme;
+        var (bg, fg, hover, border, accent) = effective switch
+        {
+            "ink" => (Drawing.Color.FromArgb(22, 31, 44), Drawing.Color.FromArgb(238, 241, 246), Drawing.Color.FromArgb(38, 53, 74), Drawing.Color.FromArgb(47, 74, 99), Drawing.Color.FromArgb(107, 210, 227)),
+            "paper" => (Drawing.Color.FromArgb(250, 248, 244), Drawing.Color.FromArgb(30, 37, 45), Drawing.Color.FromArgb(234, 227, 215), Drawing.Color.FromArgb(218, 211, 199), Drawing.Color.FromArgb(29, 99, 138)),
+            _ => (Drawing.Color.FromArgb(242, 248, 252), Drawing.Color.FromArgb(19, 38, 56), Drawing.Color.FromArgb(215, 236, 247), Drawing.Color.FromArgb(191, 220, 236), Drawing.Color.FromArgb(21, 127, 164))
+        };
 
         menu.Renderer = new AdaptiveRenderer(bg, fg, hover, border, accent);
         menu.BackColor = bg;

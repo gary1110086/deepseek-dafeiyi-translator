@@ -4,9 +4,68 @@ namespace DaFeiYi.Core;
 
 public static class AppMeta
 {
-    public const string Version = "2.0.0";
+    public const string Version = "2.1.0";
     public const string ProductName = "大肥译";
-    public const string BuildTag = "dafeiyi-v2.0";
+    public const string BuildTag = "dafeiyi-v2.1";
+}
+
+public sealed record FontPreset(string Id, string Label, string ShortLabel, string FontStack, bool IsSerif);
+
+public static class FontPresets
+{
+    public const string DefaultId = "noto-serif";
+
+    public static IReadOnlyList<FontPreset> All { get; } =
+    [
+        new("noto-serif", "思源宋体 · 学术衬线", "思源宋体", "Georgia, Noto Serif SC, STSong, SimSun, Microsoft YaHei UI", true),
+        new("noto-sans", "思源黑体 · 现代清晰", "思源黑体", "Segoe UI Variable Text, Noto Sans SC, Microsoft YaHei UI, Segoe UI", false),
+        new("system", "微软雅黑 · 系统默认", "微软雅黑", "Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI", false),
+        new("kaiti", "温润楷体 · 笔记手札", "温润楷体", "Georgia, STKaiti, KaiTi, Microsoft YaHei UI", true),
+        new("fangsong", "典雅仿宋 · 典籍排印", "典雅仿宋", "Georgia, STFangsong, FangSong, Microsoft YaHei UI", true),
+        new("mono", "技术等宽 · 代码公式", "技术等宽", "Cascadia Code, Consolas, Noto Sans SC, Microsoft YaHei UI", false)
+    ];
+
+    public static FontPreset? Find(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        string key = id.Trim();
+        foreach (var p in All)
+            if (p.Id.Equals(key, StringComparison.OrdinalIgnoreCase)) return p;
+        return null;
+    }
+
+    public static string NormalizeId(string? value, bool fallbackSerif = true)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return fallbackSerif ? DefaultId : "system";
+        string trimmed = value.Trim();
+        var preset = Find(trimmed);
+        if (preset is not null) return preset.Id;
+        // Sanitize arbitrary installed font family name
+        string clean = trimmed.Replace(";", "").Replace("\r", "").Replace("\n", "").Trim();
+        return clean.Length > 80 ? clean[..80] : clean;
+    }
+
+    public static string ResolveStack(string? idOrFont)
+    {
+        var preset = Find(idOrFont);
+        if (preset is not null) return preset.FontStack;
+        string clean = NormalizeId(idOrFont);
+        return $"{clean}, Microsoft YaHei UI, Segoe UI";
+    }
+
+    public static string DisplayName(string? idOrFont)
+    {
+        var preset = Find(idOrFont);
+        return preset is not null ? preset.ShortLabel : NormalizeId(idOrFont);
+    }
+
+    public static bool IsSerifPreset(string? idOrFont)
+    {
+        var preset = Find(idOrFont);
+        if (preset is not null) return preset.IsSerif;
+        string s = (idOrFont ?? "").ToLowerInvariant();
+        return s.Contains("serif") || s.Contains("song") || s.Contains("kai") || s.Contains("georgia") || s.Contains("cambria") || s.Contains("times") || s.Contains("宋") || s.Contains("楷");
+    }
 }
 
 public static class TranslateMode
@@ -90,10 +149,12 @@ public sealed class AppSettings
     public string PolishStyle { get; set; } = "academic";
     public bool OnboardingSeen { get; set; }
 
-    // v2.0 Academic Paper Interior
-    public string UiTheme { get; set; } = "system"; // "system" | "paper" | "ink"
+    // v2.1 Whale Plugin Appearance & Typography
+    public string UiTheme { get; set; } = "ocean"; // "ocean" | "paper" | "ink" | "system"
     public bool SerifReading { get; set; } = true;
+    public string ReadingFontFamily { get; set; } = "";
     public bool PaperWatermark { get; set; } = true;
+    public int WatermarkOpacity { get; set; } = 16; // 0..35 (%)
 
     // Hotkeys
     public string SelectionKey { get; set; } = "D";
@@ -145,14 +206,17 @@ public sealed class AppSettings
         InterfaceLanguage = InterfaceLanguage == "en" ? "en" : "zh-CN";
         TargetLanguage = TargetLanguage is "en" or "ja" or "zh-CN" ? TargetLanguage : "auto";
         PolishStyle = PolishStyle is "academic" or "concise" or "polite" or "natural" ? PolishStyle : "natural";
-        UiTheme = UiTheme is "paper" or "ink" or "system" ? UiTheme : "system";
+        UiTheme = UiTheme is "ocean" or "paper" or "ink" or "system" ? UiTheme : "system";
+        ReadingFontFamily = FontPresets.NormalizeId(ReadingFontFamily, SerifReading);
+        SerifReading = FontPresets.IsSerifPreset(ReadingFontFamily);
+        WatermarkOpacity = Math.Clamp(WatermarkOpacity, 0, 35);
         SelectionKey = NormalizeKey(SelectionKey, "D");
         ClipboardKey = NormalizeKey(ClipboardKey, "V");
         OcrKey = NormalizeKey(OcrKey, "S");
         PetSize = Math.Clamp(PetSize, 144, 208);
-        BackgroundTheme = BackgroundTheme is "angry" or "custom" or "none" ? BackgroundTheme : "thinking";
+        BackgroundTheme = BackgroundTheme is "angry" or "portrait" or "custom" or "none" ? BackgroundTheme : "thinking";
         BackgroundStrength = Math.Clamp(BackgroundStrength, 30, 100);
-        ReadingFontSize = Math.Clamp(ReadingFontSize, 12, 22);
+        ReadingFontSize = Math.Clamp(ReadingFontSize, 12, 24);
         ReadingLineSpacing = double.IsFinite(ReadingLineSpacing) ? Math.Clamp(ReadingLineSpacing, 1.4, 2.0) : 1.72;
         SpeechRate = Math.Clamp(SpeechRate, -5, 5);
         SpeechVoice ??= "";

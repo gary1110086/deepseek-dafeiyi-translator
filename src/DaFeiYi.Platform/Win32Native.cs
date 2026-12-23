@@ -26,9 +26,10 @@ public static class SystemTheme
 
     public static string ResolveEffectiveTheme(string preference) => preference switch
     {
+        "ocean" => "ocean",
         "paper" => "paper",
         "ink" => "ink",
-        _ => IsWindowsLightMode() ? "paper" : "ink"
+        _ => IsWindowsLightMode() ? "ocean" : "ink"
     };
 }
 

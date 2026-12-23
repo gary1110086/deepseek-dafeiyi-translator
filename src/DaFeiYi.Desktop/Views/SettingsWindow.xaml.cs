@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using DaFeiYi.Core;
+using DaFeiYi.Desktop.Rendering;
 using DaFeiYi.Desktop.Themes;
 using DaFeiYi.Platform;
 using DaFeiYi.Providers;
@@ -20,24 +21,29 @@ public partial class SettingsWindow : Window
     private readonly Action<AppSettings> _onSave;
     private readonly CancellationTokenSource _cts = new();
     private string _selectedTheme;
-    private bool _busy;
+    private bool _busy, _initializing = true;
 
     public SettingsWindow(AppSettings current, Action<AppSettings> onSave)
     {
         InitializeComponent();
         _original = current.Clone();
+        _original.Normalize();
         _onSave = onSave;
         _selectedTheme = _original.UiTheme;
 
-        BrandPortrait.Source = BrandArtwork.PortraitImage;
+        var portrait = BrandArtwork.PortraitImage;
+        if (portrait is not null) BrandPortraitBrush.ImageSource = portrait;
+
         TopDrag.MouseLeftButtonDown += (_, e) => { if (!ThemeManager.IsInteractive(e.OriginalSource as DependencyObject, TopDrag) && e.LeftButton == MouseButtonState.Pressed) try { DragMove(); } catch { } };
         LeftRail.MouseLeftButtonDown += (_, e) => { if (!ThemeManager.IsInteractive(e.OriginalSource as DependencyObject, LeftRail) && e.LeftButton == MouseButtonState.Pressed) try { DragMove(); } catch { } };
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        KeyDown += (_, e) => { if (e.Key == Key.Escape) OnClose(this, new RoutedEventArgs()); };
         Closed += (_, _) => { _cts.Cancel(); _cts.Dispose(); };
 
         PopulateControls();
+        _initializing = false;
         SelectTab("read");
         UpdateThemeCards();
+        UpdateTypographyPreview();
         UpdateServicePanels();
     }
 
@@ -52,20 +58,29 @@ public partial class SettingsWindow : Window
 
     private void PopulateControls()
     {
+        CmbFontFamily.ItemsSource = FontCatalog.All();
+        CmbFontFamily.SelectedItem = FontCatalog.FindOrFallback(_original.ReadingFontFamily, _original.SerifReading);
+
+        SldFontSize.Value = Math.Clamp(_original.ReadingFontSize, 12, 24);
+        TxtFontSizeVal.Text = $"{(int)SldFontSize.Value} px";
+
+        CmbLineSpacing.ItemsSource = new[] { "紧凑 (1.48)", "学术舒适 (1.72)", "宽松 (1.92)" };
+        CmbLineSpacing.SelectedIndex = _original.ReadingLineSpacing < 1.56 ? 0 : _original.ReadingLineSpacing > 1.82 ? 2 : 1;
+
+        CmbWatermarkArt.ItemsSource = new[] { "思考大肥鱼", "气鼓鼓大肥鱼", "大肥鱼头像", "纯净无图" };
+        CmbWatermarkArt.SelectedIndex = !_original.PaperWatermark || _original.BackgroundTheme == "none"
+            ? 3
+            : _original.BackgroundTheme switch { "angry" => 1, "portrait" => 2, _ => 0 };
+
+        SldWatermarkOpacity.Value = _original.PaperWatermark ? Math.Clamp(_original.WatermarkOpacity, 0, 35) : 0;
+        TxtWatermarkVal.Text = $"{(int)SldWatermarkOpacity.Value}%";
+
         CmbTargetLang.ItemsSource = new[] { "中↔英 智能互译", "简体中文 (→中)", "English (→英)", "日本語 (→日)" };
         CmbTargetLang.SelectedIndex = _original.TargetLanguage switch { "zh-CN" => 1, "en" => 2, "ja" => 3, _ => 0 };
 
         CmbPolishStyle.ItemsSource = new[] { "学术专业", "自然流畅", "简洁精炼", "礼貌得体" };
         CmbPolishStyle.SelectedIndex = _original.PolishStyle switch { "natural" => 1, "concise" => 2, "polite" => 3, _ => 0 };
 
-        CmbFontSize.ItemsSource = new[] { "13 px", "14 px", "15 px（推荐）", "16 px", "18 px", "20 px" };
-        CmbFontSize.SelectedIndex = _original.ReadingFontSize switch { <= 13 => 0, 14 => 1, 15 => 2, 16 => 3, <= 18 => 4, _ => 5 };
-
-        CmbLineSpacing.ItemsSource = new[] { "紧凑 (1.48)", "学术舒适 (1.72)", "宽松 (1.92)" };
-        CmbLineSpacing.SelectedIndex = _original.ReadingLineSpacing < 1.56 ? 0 : _original.ReadingLineSpacing > 1.82 ? 2 : 1;
-
-        ChkSerif.IsChecked = _original.SerifReading;
-        ChkWatermark.IsChecked = _original.PaperWatermark;
         ChkTerms.IsChecked = _original.UseTermPreferences;
         TxtTranslatePrompt.Text = _original.TranslatePrompt;
         TxtExplainPrompt.Text = _original.ExplainPrompt;
@@ -104,6 +119,48 @@ public partial class SettingsWindow : Window
         ChkHideCaption.IsChecked = _original.HideIdleCaption;
     }
 
+    private string SelectedFontId => (CmbFontFamily.SelectedItem as FontChoice)?.Id ?? FontPresets.DefaultId;
+
+    private string SelectedWatermarkArt => CmbWatermarkArt.SelectedIndex switch
+    {
+        1 => "angry",
+        2 => "portrait",
+        3 => "none",
+        _ => "thinking"
+    };
+
+    private double SelectedLineSpacing => CmbLineSpacing.SelectedIndex switch { 0 => 1.48, 2 => 1.92, _ => 1.72 };
+
+    private void UpdateTypographyPreview()
+    {
+        if (_initializing || PreviewDocBox is null) return;
+        int fontSize = (int)Math.Round(SldFontSize.Value);
+        int wmOpacity = SelectedWatermarkArt == "none" ? 0 : (int)Math.Round(SldWatermarkOpacity.Value);
+        string fontId = SelectedFontId;
+
+        TxtFontSizeVal.Text = $"{fontSize} px";
+        TxtWatermarkVal.Text = $"{wmOpacity}%";
+        TxtPreviewMeta.Text = $"{FontPresets.DisplayName(fontId)} · {fontSize} px";
+
+        var sample = new AppSettings
+        {
+            UiTheme = _selectedTheme,
+            ReadingFontFamily = fontId,
+            ReadingFontSize = fontSize,
+            ReadingLineSpacing = SelectedLineSpacing
+        };
+        sample.Normalize();
+
+        PreviewDocBox.Document = AcademicMarkdownRenderer.Render(
+            "自旋轨道力矩 (**Spin–Orbit Torque**) 满足 $E = mc^2$，支持自由切换中英字体与大肥鱼海盐皮肤。",
+            460, sample);
+
+        bool showWm = SelectedWatermarkArt != "none" && wmOpacity > 0;
+        PreviewWatermark.Source = showWm ? BrandArtwork.WatermarkImage(SelectedWatermarkArt) : null;
+        PreviewWatermark.Opacity = wmOpacity / 100.0;
+        PreviewWatermark.Visibility = showWm && PreviewWatermark.Source is not null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void SelectTab(string tab)
     {
         PageRead.Visibility = tab == "read" ? Visibility.Visible : Visibility.Collapsed;
@@ -124,17 +181,26 @@ public partial class SettingsWindow : Window
         {
             "conn" => ("连接与模型", "DeepSeek API 或应用内官网账号，随时切换"),
             "trig" => ("触发与陪伴", "划词方式、全局快捷键与桌面肥鱼"),
-            _ => ("阅读与语言", "学术纸感双主题、排印规格与双向翻译 / 润色偏好")
+            _ => ("阅读与外观", "大肥鱼专属皮肤、自由字体排印与实时效果预览")
         };
     }
 
     private void UpdateThemeCards()
     {
         var active = ThemeManager.Brush("Accent.Primary");
+        var soft = ThemeManager.Brush("Accent.Soft");
         var normal = ThemeManager.Brush("Border.Hairline");
-        CardPaper.BorderBrush = _selectedTheme == "paper" ? active : normal;
-        CardInk.BorderBrush = _selectedTheme == "ink" ? active : normal;
-        CardSystem.BorderBrush = _selectedTheme == "system" ? active : normal;
+        var idleBg = ThemeManager.Brush("Surface.Subtle");
+
+        void StyleCard(Border card, bool on)
+        {
+            card.BorderBrush = on ? active : normal;
+            card.Background = on ? soft : idleBg;
+        }
+        StyleCard(CardOcean, _selectedTheme == "ocean");
+        StyleCard(CardPaper, _selectedTheme == "paper");
+        StyleCard(CardInk, _selectedTheme == "ink");
+        StyleCard(CardSystem, _selectedTheme == "system");
     }
 
     private void PreviewTheme(string pref)
@@ -142,6 +208,7 @@ public partial class SettingsWindow : Window
         _selectedTheme = pref;
         if (WpfApplication.Current is not null) ThemeManager.Apply(WpfApplication.Current, pref);
         UpdateThemeCards();
+        UpdateTypographyPreview();
         SelectTab("read");
     }
 
@@ -158,12 +225,16 @@ public partial class SettingsWindow : Window
     {
         var s = _original.Clone();
         s.UiTheme = _selectedTheme;
+        s.ReadingFontFamily = SelectedFontId;
+        s.SerifReading = FontPresets.IsSerifPreset(s.ReadingFontFamily);
+        s.ReadingFontSize = (int)Math.Round(SldFontSize.Value);
+        s.ReadingLineSpacing = SelectedLineSpacing;
+        s.BackgroundTheme = SelectedWatermarkArt;
+        s.WatermarkOpacity = SelectedWatermarkArt == "none" ? 0 : (int)Math.Round(SldWatermarkOpacity.Value);
+        s.PaperWatermark = SelectedWatermarkArt != "none" && s.WatermarkOpacity > 0;
+
         s.TargetLanguage = CmbTargetLang.SelectedIndex switch { 1 => "zh-CN", 2 => "en", 3 => "ja", _ => "auto" };
         s.PolishStyle = CmbPolishStyle.SelectedIndex switch { 1 => "natural", 2 => "concise", 3 => "polite", _ => "academic" };
-        s.ReadingFontSize = CmbFontSize.SelectedIndex switch { 0 => 13, 1 => 14, 2 => 15, 3 => 16, 4 => 18, _ => 20 };
-        s.ReadingLineSpacing = CmbLineSpacing.SelectedIndex switch { 0 => 1.48, 2 => 1.92, _ => 1.72 };
-        s.SerifReading = ChkSerif.IsChecked == true;
-        s.PaperWatermark = ChkWatermark.IsChecked == true;
         s.UseTermPreferences = ChkTerms.IsChecked == true;
         s.TranslatePrompt = TxtTranslatePrompt.Text.Trim();
         s.ExplainPrompt = TxtExplainPrompt.Text.Trim();
@@ -201,9 +272,18 @@ public partial class SettingsWindow : Window
     private void OnNavRead(object sender, RoutedEventArgs e) => SelectTab("read");
     private void OnNavConn(object sender, RoutedEventArgs e) => SelectTab("conn");
     private void OnNavTrig(object sender, RoutedEventArgs e) => SelectTab("trig");
+    private void OnThemeOcean(object sender, MouseButtonEventArgs e) => PreviewTheme("ocean");
     private void OnThemePaper(object sender, MouseButtonEventArgs e) => PreviewTheme("paper");
     private void OnThemeInk(object sender, MouseButtonEventArgs e) => PreviewTheme("ink");
     private void OnThemeSystem(object sender, MouseButtonEventArgs e) => PreviewTheme("system");
+    private void OnTypographyControlChanged(object sender, SelectionChangedEventArgs e) => UpdateTypographyPreview();
+    private void OnFontSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateTypographyPreview();
+    private void OnWatermarkSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_initializing && SldWatermarkOpacity.Value > 0 && CmbWatermarkArt.SelectedIndex == 3)
+            CmbWatermarkArt.SelectedIndex = 0;
+        UpdateTypographyPreview();
+    }
     private void OnServiceToggle(object sender, RoutedEventArgs e) => UpdateServicePanels();
     private void OnClose(object sender, RoutedEventArgs e) { if (WpfApplication.Current is not null) ThemeManager.Apply(WpfApplication.Current, _original.UiTheme); Close(); }
 

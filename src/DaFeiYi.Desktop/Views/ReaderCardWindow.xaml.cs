@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using DaFeiYi.Core;
 using DaFeiYi.Desktop.Rendering;
 using DaFeiYi.Desktop.Themes;
@@ -11,6 +12,7 @@ using DaFeiYi.Platform;
 using WpfApplication = System.Windows.Application;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfClipboard = System.Windows.Clipboard;
+using WpfColor = System.Windows.Media.Color;
 using WpfDataFormats = System.Windows.DataFormats;
 using WpfDataObject = System.Windows.IDataObject;
 using WpfDragDropEffects = System.Windows.DragDropEffects;
@@ -25,8 +27,9 @@ public partial class ReaderCardWindow : Window
     public event Action<string>? PolishStyleRequested;
     public event Action<string>? FollowRequested;
     public event Action<string>? ThemeRequested;
-    public event Action<bool>? SerifRequested;
+    public event Action<string>? FontFamilyRequested;
     public event Action<int, double>? TypographyChanged;
+    public event Action<bool, int, string?>? WatermarkRequested;
     public event Action<string, int>? SpeechPreferencesChanged;
     public event Action<string, string, bool>? ServiceRequested;
     public event Action<string>? TriggerModeRequested;
@@ -43,21 +46,36 @@ public partial class ReaderCardWindow : Window
     private string _sourceText = "";
     private string _answerText = "";
     private string _currentMode = TranslateMode.Translate;
-    private bool _pinned, _expanded, _customSize, _sourceOpen, _busy;
+    private string _visualState = "idle";
+    private bool _pinned, _expanded, _customSize, _sourceOpen, _busy, _syncingAa;
     private SpeechReader? _speech;
     private ContextMenu? _speechMenu;
     private ReadingSession? _readingSession;
+    private ImageBrush? _headerWhaleBrush;
+    private Ellipse? _headerWhaleFallback;
+    private Ellipse? _statusDot;
 
     public bool Pinned => _pinned;
     public string CurrentMode => _currentMode;
     public string SourceText => _sourceText;
     public string AnswerText => _answerText;
-    public bool SpeechMenuOpen => _speechMenu is { IsOpen: true };
+    public bool SpeechMenuOpen => _speechMenu is { IsOpen: true } || AaPopover.Visibility == Visibility.Visible;
     public string SelectedAnswerText => AnswerBox.Selection.Text.Trim();
 
     public ReaderCardWindow()
     {
         InitializeComponent();
+
+        BtnBrandAvatar.ApplyTemplate();
+        _headerWhaleBrush = BtnBrandAvatar.Template.FindName("HeaderWhaleBrush", BtnBrandAvatar) as ImageBrush;
+        _headerWhaleFallback = BtnBrandAvatar.Template.FindName("HeaderWhaleFallback", BtnBrandAvatar) as Ellipse;
+        _statusDot = BtnBrandAvatar.Template.FindName("StatusDot", BtnBrandAvatar) as Ellipse;
+        var portrait = BrandArtwork.PortraitImage;
+        if (_headerWhaleBrush is not null && portrait is not null) _headerWhaleBrush.ImageSource = portrait;
+        else if (_headerWhaleFallback is not null) _headerWhaleFallback.Visibility = Visibility.Visible;
+
+        CmbQuickFont.ItemsSource = FontCatalog.All();
+
         HeaderBar.MouseLeftButtonDown += (_, e) =>
         {
             if (ThemeManager.IsInteractive(e.OriginalSource as DependencyObject, HeaderBar) || e.LeftButton != MouseButtonState.Pressed) return;
@@ -77,10 +95,12 @@ public partial class ReaderCardWindow : Window
                 if (DismissRequested is not null) DismissRequested(); else Hide();
             }
         };
-        IsVisibleChanged += (_, _) => { if (!IsVisible) DisposeSpeech(); };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) { CloseAaPopover(); DisposeSpeech(); }
+        };
         KeyDown += OnWindowKeyDown;
 
-        // Drag & drop + Ctrl+V image paste on follow input
         PreviewDragOver += OnPreviewDragOver;
         PreviewDrop += OnPreviewDrop;
         CommandManager.AddPreviewExecutedHandler(FollowInput, OnFollowPasteExecuted);
@@ -89,21 +109,29 @@ public partial class ReaderCardWindow : Window
         {
             UpdateModeVisuals();
             UpdatePinVisual();
+            UpdateStatusDot();
+            SyncAaPopover();
             RenderSource();
             RenderAnswer(AnswerBox.VerticalOffset);
         });
 
         WindowResizeHelper.Attach(this, () => _customSize = true);
         UpdateModeVisuals();
+        UpdateStatusDot();
+        SyncAaPopover();
         SetAnswer("选中任意段落即可翻译、解释或润色。");
     }
 
     public void ApplySettings(AppSettings s)
     {
         _settings = s.Clone();
-        WatermarkImg.Source = s.PaperWatermark ? BrandArtwork.WatermarkImage(s.BackgroundTheme) : null;
-        WatermarkImg.Visibility = s.PaperWatermark && WatermarkImg.Source is not null ? Visibility.Visible : Visibility.Collapsed;
+        _settings.Normalize();
+        bool showWm = _settings.PaperWatermark && _settings.WatermarkOpacity > 0 && _settings.BackgroundTheme != "none";
+        WatermarkImg.Source = showWm ? BrandArtwork.WatermarkImage(_settings.BackgroundTheme) : null;
+        WatermarkImg.Opacity = Math.Clamp(_settings.WatermarkOpacity, 0, 35) / 100.0;
+        WatermarkImg.Visibility = showWm && WatermarkImg.Source is not null ? Visibility.Visible : Visibility.Collapsed;
         UpdateContextPill();
+        SyncAaPopover();
         RenderSource();
         RenderAnswer(AnswerBox.VerticalOffset);
     }
@@ -161,7 +189,27 @@ public partial class ReaderCardWindow : Window
         BtnCopy.IsEnabled = !busy;
         BtnSaveTerm.IsEnabled = !busy;
         MetaStatusText.Text = status;
+        _visualState = busy ? "busy" : status.Contains("未完成") || status.Contains("失败") ? "error" : "idle";
+        UpdateStatusDot();
         if (!busy) FitContentHeight();
+    }
+
+    public void SetVisualState(string state)
+    {
+        _visualState = state;
+        UpdateStatusDot();
+    }
+
+    private void UpdateStatusDot()
+    {
+        if (_statusDot is null) return;
+        _statusDot.Fill = _visualState switch
+        {
+            "busy" => new SolidColorBrush(WpfColor.FromRgb(230, 159, 45)),
+            "error" => ThemeManager.Brush("Status.Danger"),
+            "success" => ThemeManager.Brush("Status.Success"),
+            _ => ThemeManager.Brush("Accent.Primary")
+        };
     }
 
     public void SetRecovery(bool visible, bool showWebsiteBtn)
@@ -191,7 +239,7 @@ public partial class ReaderCardWindow : Window
             foreach (var m in session.Materials)
             {
                 string label = (m.Image is not null ? "🖼 " : "") + ReadingNames.Label(session.Materials, m);
-                var pill = new Border { Background = ThemeManager.Brush("Surface.Elevated"), CornerRadius = new CornerRadius(5), Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(0, 0, 5, 2) };
+                var pill = new Border { Background = ThemeManager.Brush("Surface.Elevated"), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(0, 0, 5, 2) };
                 pill.Child = new TextBlock { Text = label, FontSize = 11, Foreground = ThemeManager.Brush("Text.Primary") };
                 ReadingMaterialPills.Children.Add(pill);
             }
@@ -204,11 +252,75 @@ public partial class ReaderCardWindow : Window
     {
         _customSize = false;
         _expanded = !_expanded;
-        Width = _expanded ? 560 : 430;
-        Height = _expanded ? 640 : 470;
+        Width = _expanded ? 580 : 448;
+        Height = _expanded ? 660 : 492;
         BtnExpand.Content = _expanded ? "↙" : "↗";
         BtnExpand.ToolTip = _expanded ? "收回紧凑浮窗 · Ctrl+E" : "展开沉浸阅读 · Ctrl+E";
         if (!_busy) FitContentHeight();
+    }
+
+    public void ToggleAaPopover()
+    {
+        bool open = AaPopover.Visibility != Visibility.Visible;
+        AaBackdrop.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        AaPopover.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        BtnAa.Background = open ? ThemeManager.Brush("Accent.Soft") : WpfBrushes.Transparent;
+        BtnAa.Foreground = open ? ThemeManager.Brush("Accent.Primary") : ThemeManager.Brush("Text.Secondary");
+        if (open) SyncAaPopover();
+    }
+
+    public void CloseAaPopover()
+    {
+        if (AaPopover.Visibility != Visibility.Visible) return;
+        AaBackdrop.Visibility = Visibility.Collapsed;
+        AaPopover.Visibility = Visibility.Collapsed;
+        BtnAa.Background = WpfBrushes.Transparent;
+        BtnAa.Foreground = ThemeManager.Brush("Text.Secondary");
+    }
+
+    private void SyncAaPopover()
+    {
+        _syncingAa = true;
+        try
+        {
+            var active = ThemeManager.Brush("Accent.Primary");
+            var soft = ThemeManager.Brush("Accent.Soft");
+            var normalBorder = ThemeManager.Brush("Border.Hairline");
+            var normalBg = ThemeManager.Brush("Surface.Subtle");
+            var fg = ThemeManager.Brush("Text.Primary");
+
+            void StyleSwatch(Border b, bool on)
+            {
+                b.BorderBrush = on ? active : normalBorder;
+                b.Background = on ? soft : normalBg;
+            }
+            StyleSwatch(SwOcean, _settings.UiTheme == "ocean");
+            StyleSwatch(SwPaper, _settings.UiTheme == "paper");
+            StyleSwatch(SwInk, _settings.UiTheme == "ink");
+            StyleSwatch(SwSystem, _settings.UiTheme == "system");
+
+            CmbQuickFont.SelectedItem = FontCatalog.FindOrFallback(_settings.ReadingFontFamily, _settings.SerifReading);
+            TxtQuickFontSize.Text = $"{_settings.ReadingFontSize} px";
+            BtnFontDown.IsEnabled = _settings.ReadingFontSize > 12;
+            BtnFontUp.IsEnabled = _settings.ReadingFontSize < 24;
+
+            void StyleChip(System.Windows.Controls.Button b, bool on)
+            {
+                b.Background = on ? soft : normalBg;
+                b.Foreground = on ? active : fg;
+                b.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
+            }
+            StyleChip(BtnSpaceTight, _settings.ReadingLineSpacing < 1.56);
+            StyleChip(BtnSpaceNormal, _settings.ReadingLineSpacing is >= 1.56 and <= 1.82);
+            StyleChip(BtnSpaceLoose, _settings.ReadingLineSpacing > 1.82);
+
+            int wm = _settings.PaperWatermark ? _settings.WatermarkOpacity : 0;
+            StyleChip(BtnWmOff, wm <= 0);
+            StyleChip(BtnWmLight, wm is > 0 and <= 14);
+            StyleChip(BtnWmMed, wm is > 14 and <= 21);
+            StyleChip(BtnWmRich, wm > 21);
+        }
+        finally { _syncingAa = false; }
     }
 
     private void UpdateModeVisuals()
@@ -266,7 +378,7 @@ public partial class ReaderCardWindow : Window
 
     private void RenderAnswer(double scrollOffset)
     {
-        var doc = AcademicMarkdownRenderer.Render(_answerText, Math.Max(220, Width - 56), _settings);
+        var doc = AcademicMarkdownRenderer.Render(_answerText, Math.Max(220, Width - 74), _settings);
         AcademicMarkdownRenderer.DecorateTerms(doc, _termMatcher, e => TermClicked?.Invoke(e));
         AnswerBox.Document = doc;
         AnswerBox.UpdateLayout();
@@ -278,13 +390,13 @@ public partial class ReaderCardWindow : Window
     {
         if (_expanded || _customSize || _busy) return;
         var ft = new FormattedText(_answerText, CultureInfo.CurrentCulture, System.Windows.FlowDirection.LeftToRight,
-            new Typeface(AnswerBox.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+            new Typeface(AcademicMarkdownRenderer.ResolveReadingFont(_settings), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
             _settings.ReadingFontSize, WpfBrushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip)
         {
-            MaxTextWidth = Math.Max(240, Width - 60),
+            MaxTextWidth = Math.Max(240, Width - 76),
             LineHeight = _settings.ReadingFontSize * _settings.ReadingLineSpacing
         };
-        Height = Math.Clamp(ft.Height + 230, 340, 500);
+        Height = Math.Clamp(ft.Height + 252, 360, 540);
     }
 
     private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -292,6 +404,7 @@ public partial class ReaderCardWindow : Window
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
+            if (AaPopover.Visibility == Visibility.Visible) { CloseAaPopover(); return; }
             if (EscapePreviewRequested?.Invoke() != true) DismissRequested?.Invoke();
             return;
         }
@@ -320,6 +433,45 @@ public partial class ReaderCardWindow : Window
     {
         string next = _settings.PolishStyle switch { "academic" => "natural", "natural" => "concise", "concise" => "polite", _ => "academic" };
         PolishStyleRequested?.Invoke(next);
+    }
+
+    // Aa Quick Popover Handlers
+    private void OnAaClick(object sender, RoutedEventArgs e) => ToggleAaPopover();
+    private void OnAaCloseClick(object sender, RoutedEventArgs e) => CloseAaPopover();
+    private void OnAaBackdropClick(object sender, MouseButtonEventArgs e) { CloseAaPopover(); e.Handled = true; }
+    private void OnSwatchOcean(object sender, MouseButtonEventArgs e) => ThemeRequested?.Invoke("ocean");
+    private void OnSwatchPaper(object sender, MouseButtonEventArgs e) => ThemeRequested?.Invoke("paper");
+    private void OnSwatchInk(object sender, MouseButtonEventArgs e) => ThemeRequested?.Invoke("ink");
+    private void OnSwatchSystem(object sender, MouseButtonEventArgs e) => ThemeRequested?.Invoke("system");
+
+    private void OnQuickFontChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingAa || CmbQuickFont.SelectedItem is not FontChoice choice) return;
+        FontFamilyRequested?.Invoke(choice.Id);
+    }
+
+    private void OnFontSizeDown(object sender, RoutedEventArgs e) => TypographyChanged?.Invoke(Math.Clamp(_settings.ReadingFontSize - 1, 12, 24), _settings.ReadingLineSpacing);
+    private void OnFontSizeUp(object sender, RoutedEventArgs e) => TypographyChanged?.Invoke(Math.Clamp(_settings.ReadingFontSize + 1, 12, 24), _settings.ReadingLineSpacing);
+    private void OnSpaceTight(object sender, RoutedEventArgs e) => TypographyChanged?.Invoke(_settings.ReadingFontSize, 1.48);
+    private void OnSpaceNormal(object sender, RoutedEventArgs e) => TypographyChanged?.Invoke(_settings.ReadingFontSize, 1.72);
+    private void OnSpaceLoose(object sender, RoutedEventArgs e) => TypographyChanged?.Invoke(_settings.ReadingFontSize, 1.92);
+    private void OnWmOff(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(false, 0, null);
+    private void OnWmLight(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(true, 12, _settings.BackgroundTheme == "none" ? "thinking" : null);
+    private void OnWmMed(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(true, 18, _settings.BackgroundTheme == "none" ? "thinking" : null);
+    private void OnWmRich(object sender, RoutedEventArgs e) => WatermarkRequested?.Invoke(true, 26, _settings.BackgroundTheme == "none" ? "thinking" : null);
+
+    private void OnBrandAvatarClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = BtnBrandAvatar, Placement = PlacementMode.Bottom };
+        menu.Items.Add(new MenuItem { Header = $"大肥译 v{AppMeta.Version} · {PromptEngine.ProviderCaption(_settings)}", IsEnabled = false });
+        menu.Items.Add(new Separator());
+        menu.Items.Add(ThemeManager.MakeMenuItem("打开字体与皮肤面板 (Aa)", ToggleAaPopover, icon: "theme"));
+        menu.Items.Add(ThemeManager.MakeMenuItem("切换 · 思考大肥鱼立绘", () => WatermarkRequested?.Invoke(true, Math.Max(14, _settings.WatermarkOpacity), "thinking"), true, _settings.PaperWatermark && _settings.BackgroundTheme == "thinking"));
+        menu.Items.Add(ThemeManager.MakeMenuItem("切换 · 气鼓鼓肥鱼立绘", () => WatermarkRequested?.Invoke(true, Math.Max(14, _settings.WatermarkOpacity), "angry"), true, _settings.PaperWatermark && _settings.BackgroundTheme == "angry"));
+        menu.Items.Add(ThemeManager.MakeMenuItem("切换 · 大肥鱼头像水印", () => WatermarkRequested?.Invoke(true, Math.Max(14, _settings.WatermarkOpacity), "portrait"), true, _settings.PaperWatermark && _settings.BackgroundTheme == "portrait"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(ThemeManager.MakeMenuItem("打开设置中心…", () => SettingsRequested?.Invoke(), icon: "settings"));
+        menu.IsOpen = true;
     }
 
     private void OnModeTranslate(object sender, RoutedEventArgs e) => ModeRequested?.Invoke(TranslateMode.Translate);
@@ -412,31 +564,24 @@ public partial class ReaderCardWindow : Window
     {
         var menu = new ContextMenu { PlacementTarget = BtnMore, Placement = PlacementMode.Bottom };
 
-        // Theme submenu
-        var themeSub = new MenuItem { Header = "纸感主题", Icon = MenuIcons.Create("theme") };
-        themeSub.Items.Add(ThemeManager.MakeMenuItem("晨纸 Paper（浅色）", () => ThemeRequested?.Invoke("paper"), true, _settings.UiTheme == "paper"));
-        themeSub.Items.Add(ThemeManager.MakeMenuItem("墨夜 Ink（夜读）", () => ThemeRequested?.Invoke("ink"), true, _settings.UiTheme == "ink"));
+        var themeSub = new MenuItem { Header = "大肥鱼皮肤", Icon = MenuIcons.Create("theme") };
+        themeSub.Items.Add(ThemeManager.MakeMenuItem("海盐肥鱼 Ocean（推荐）", () => ThemeRequested?.Invoke("ocean"), true, _settings.UiTheme == "ocean"));
+        themeSub.Items.Add(ThemeManager.MakeMenuItem("晨汐宣纸 Paper（暖白）", () => ThemeRequested?.Invoke("paper"), true, _settings.UiTheme == "paper"));
+        themeSub.Items.Add(ThemeManager.MakeMenuItem("深海墨夜 Ink（夜读）", () => ThemeRequested?.Invoke("ink"), true, _settings.UiTheme == "ink"));
         themeSub.Items.Add(ThemeManager.MakeMenuItem("跟随 Windows 明暗", () => ThemeRequested?.Invoke("system"), true, _settings.UiTheme == "system"));
-        themeSub.Items.Add(new Separator());
-        themeSub.Items.Add(ThemeManager.MakeMenuItem("学术衬线排印", () => SerifRequested?.Invoke(!_settings.SerifReading), true, _settings.SerifReading));
         menu.Items.Add(themeSub);
 
-        // Typography submenu
-        var typoSub = new MenuItem { Header = "阅读排版 (Aa)", Icon = MenuIcons.Create("size") };
-        foreach (int sz in new[] { 13, 14, 15, 16, 18, 20 })
+        var fontSub = new MenuItem { Header = $"阅读字体 · {FontPresets.DisplayName(_settings.ReadingFontFamily)}", Icon = MenuIcons.Create("size") };
+        foreach (var preset in FontPresets.All)
         {
-            int size = sz;
-            typoSub.Items.Add(ThemeManager.MakeMenuItem($"{sz} px", () => TypographyChanged?.Invoke(size, _settings.ReadingLineSpacing), true, _settings.ReadingFontSize == size));
+            string id = preset.Id;
+            fontSub.Items.Add(ThemeManager.MakeMenuItem(preset.Label, () => FontFamilyRequested?.Invoke(id), true,
+                string.Equals(_settings.ReadingFontFamily, id, StringComparison.OrdinalIgnoreCase)));
         }
-        typoSub.Items.Add(new Separator());
-        foreach (var (lbl, sp) in new[] { ("紧凑行距", 1.48), ("学术舒适", 1.72), ("宽松行距", 1.92) })
-        {
-            double space = sp;
-            typoSub.Items.Add(ThemeManager.MakeMenuItem(lbl, () => TypographyChanged?.Invoke(_settings.ReadingFontSize, space), true, Math.Abs(_settings.ReadingLineSpacing - space) < 0.08));
-        }
-        menu.Items.Add(typoSub);
+        fontSub.Items.Add(new Separator());
+        fontSub.Items.Add(ThemeManager.MakeMenuItem("更多系统字体与细调 (Aa)…", ToggleAaPopover));
+        menu.Items.Add(fontSub);
 
-        // Model & Service submenu
         var modelSub = new MenuItem { Header = $"模型 · {PromptEngine.ProviderCaption(_settings)}", Icon = MenuIcons.Create("actions") };
         foreach (string m in new[] { "deepseek-flash", "deepseek-v4-pro" })
         {
@@ -451,7 +596,6 @@ public partial class ReaderCardWindow : Window
         modelSub.Items.Add(thinkItem);
         menu.Items.Add(modelSub);
 
-        // Trigger mode submenu
         var modeSub = new MenuItem { Header = "划词模式", Icon = MenuIcons.Create("label") };
         foreach (var (lbl, m) in new[] { ("选中 → 小胶囊", "button"), ("选中 → 自动翻译", "auto"), ("剪贴板自动翻译", "clipboard"), ("仅陪伴（关划词）", "companion") })
         {

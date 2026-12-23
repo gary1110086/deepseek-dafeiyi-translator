@@ -42,9 +42,27 @@ public sealed class StorageAndCompatTests
             Assert.Equal("sk-secret-test-key-12345", loaded.ApiKey);
             Assert.Equal("paper", loaded.UiTheme);
             Assert.False(loaded.SerifReading);
+            Assert.Equal("system", loaded.ReadingFontFamily);
             Assert.False(loaded.PaperWatermark);
             Assert.Equal("concise", loaded.PolishStyle);
             Assert.Equal("Q", loaded.SelectionKey);
+
+            // v2.1 ocean skin + custom font + watermark opacity round-trip
+            s.UiTheme = "ocean";
+            s.ReadingFontFamily = "kaiti";
+            s.ReadingFontSize = 23;
+            s.PaperWatermark = true;
+            s.WatermarkOpacity = 22;
+            s.BackgroundTheme = "portrait";
+            SettingsStore.Save(s, file);
+
+            var v21 = SettingsStore.Load(file);
+            Assert.Equal("ocean", v21.UiTheme);
+            Assert.Equal("kaiti", v21.ReadingFontFamily);
+            Assert.True(v21.SerifReading);
+            Assert.Equal(23, v21.ReadingFontSize);
+            Assert.Equal(22, v21.WatermarkOpacity);
+            Assert.Equal("portrait", v21.BackgroundTheme);
         }
         finally { Directory.Delete(dir, true); }
     }

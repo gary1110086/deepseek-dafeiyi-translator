@@ -1,30 +1,41 @@
 <Window x:Class="DaFeiYi.Desktop.Views.SelectionCapsuleWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="大肥译 · 划词" Width="216" Height="52"
+        Title="大肥译 · 划词" Width="236" Height="56"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
         Background="Transparent" Topmost="True" ShowInTaskbar="False" ShowActivated="False">
-    <Border x:Name="Surface" Margin="8" Padding="5,3,5,3" CornerRadius="18"
-            Background="{DynamicResource Surface.Elevated}"
-            BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1">
+    <Border x:Name="Surface" Margin="8" Padding="6,4,6,4" CornerRadius="20"
+            Background="{DynamicResource Surface.Capsule}"
+            BorderBrush="{DynamicResource Border.Accent}" BorderThickness="1.15">
         <Border.Effect>
-            <DropShadowEffect Color="{DynamicResource Color.Shadow}" BlurRadius="14" ShadowDepth="3" Opacity="0.16" />
+            <DropShadowEffect Color="{DynamicResource Color.Shadow}" BlurRadius="16" ShadowDepth="3" Opacity="0.18" />
         </Border.Effect>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Border x:Name="Grip" Width="20" Height="28" Background="Transparent" Cursor="SizeAll" ToolTip="按住拖动 · Esc 收起">
-                <TextBlock Text="⋮⋮" FontSize="12" Foreground="{DynamicResource Text.Muted}"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+            <!-- Signature DaFeiYi Circular Whale Drag Badge -->
+            <Border x:Name="Grip" Width="28" Height="28" Margin="0,0,5,0" CornerRadius="14"
+                    Background="{DynamicResource Accent.Soft}"
+                    BorderBrush="{DynamicResource Accent.Primary}" BorderThickness="1.35"
+                    Cursor="SizeAll" ToolTip="大肥译 · 按住拖动 · Esc 收起">
+                <Grid>
+                    <Ellipse Width="22" Height="22">
+                        <Ellipse.Fill>
+                            <ImageBrush x:Name="WhaleAvatarBrush" Stretch="UniformToFill" />
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <Ellipse x:Name="WhaleFallbackDot" Width="8" Height="8" Fill="{DynamicResource Accent.Primary}" Visibility="Collapsed" />
+                </Grid>
             </Border>
+
             <Button x:Name="BtnTranslate" Content="译" Style="{StaticResource CapsuleButton}"
                     Background="{DynamicResource Accent.Primary}" Foreground="{DynamicResource Accent.Foreground}"
                     FontWeight="SemiBold" ToolTip="翻译选区 · Ctrl+1" Click="OnTranslate" />
-            <Button x:Name="BtnExplain" Content="解" Style="{StaticResource CapsuleButton}" Margin="2,0,0,0"
+            <Button x:Name="BtnExplain" Content="解" Style="{StaticResource CapsuleButton}" Margin="3,0,0,0"
                     ToolTip="解释选区 · Ctrl+2" Click="OnExplain" />
-            <Button x:Name="BtnPolish" Content="润" Style="{StaticResource CapsuleButton}" Margin="2,0,0,0"
+            <Button x:Name="BtnPolish" Content="润" Style="{StaticResource CapsuleButton}" Margin="3,0,0,0"
                     ToolTip="润色优化（保持原语言）· 右键选风格" Click="OnPolish" PreviewMouseRightButtonUp="OnPolishRightClick" />
-            <Border Width="1" Height="16" Margin="4,0,3,0" Background="{DynamicResource Border.Hairline}" />
+            <Border Width="1" Height="16" Margin="5,0,4,0" Background="{DynamicResource Border.Hairline}" />
             <Button x:Name="BtnJoin" Content="+" Style="{StaticResource CapsuleButton}" Padding="8,4"
-                    ToolTip="加入多材料阅读提问（不立即发送）" Click="OnJoin" />
+                    FontWeight="SemiBold" ToolTip="加入多材料阅读提问（不立即发送）" Click="OnJoin" />
         </StackPanel>
     </Border>
 </Window>

@@ -104,4 +104,27 @@ public sealed class CoreEngineTests
         Assert.Equal("Spin orbit torque", doc.Select(10, 15, 120, 15, false));
         Assert.Equal("Spin\nSwitching", doc.Select(0, 0, 52, 75, true));
     }
+
+    [Fact]
+    public void FontPresetsResolveCuratedAndCustomSystemFontsCleanly()
+    {
+        Assert.Contains("Noto Serif SC", FontPresets.ResolveStack("noto-serif"));
+        Assert.Contains("KaiTi", FontPresets.ResolveStack("kaiti"));
+        Assert.Contains("Cascadia Code", FontPresets.ResolveStack("mono"));
+        Assert.Equal("思源宋体", FontPresets.DisplayName("noto-serif"));
+
+        string customStack = FontPresets.ResolveStack("Cambria");
+        Assert.StartsWith("Cambria,", customStack);
+        Assert.Contains("Microsoft YaHei UI", customStack);
+        Assert.Equal("Cambria", FontPresets.DisplayName("Cambria"));
+
+        var s = new AppSettings { UiTheme = "ocean", ReadingFontFamily = "kaiti", ReadingFontSize = 28, WatermarkOpacity = 90, BackgroundTheme = "portrait" };
+        s.Normalize();
+        Assert.Equal("ocean", s.UiTheme);
+        Assert.Equal("kaiti", s.ReadingFontFamily);
+        Assert.True(s.SerifReading);
+        Assert.Equal(24, s.ReadingFontSize);
+        Assert.Equal(35, s.WatermarkOpacity);
+        Assert.Equal("portrait", s.BackgroundTheme);
+    }
 }

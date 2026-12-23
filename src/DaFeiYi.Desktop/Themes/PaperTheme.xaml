@@ -1,30 +1,33 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- 晨纸 Paper: 学术暖宣纸浅色主题 -->
+    <!-- 晨汐宣纸 Paper: 暖调书卷宣纸 + 浅海汐点缀 -->
     <Color x:Key="Color.Canvas">#FAF8F4</Color>
-    <Color x:Key="Color.Subtle">#F1EDE5</Color>
+    <Color x:Key="Color.Subtle">#F2EEE6</Color>
     <Color x:Key="Color.Elevated">#FFFFFF</Color>
-    <Color x:Key="Color.Hover">#EAE4D9</Color>
-    <Color x:Key="Color.Border">#E2DCD1</Color>
+    <Color x:Key="Color.Hover">#EAE3D7</Color>
+    <Color x:Key="Color.Border">#E3DDD2</Color>
     <Color x:Key="Color.BorderStrong">#CFC7B9</Color>
-    <Color x:Key="Color.TextPrimary">#1E242B</Color>
-    <Color x:Key="Color.TextSecondary">#5E6670</Color>
-    <Color x:Key="Color.TextMuted">#8E959E</Color>
-    <Color x:Key="Color.Accent">#1F5F8B</Color>
+    <Color x:Key="Color.TextPrimary">#1E252D</Color>
+    <Color x:Key="Color.TextSecondary">#5D6671</Color>
+    <Color x:Key="Color.TextMuted">#8C949E</Color>
+    <Color x:Key="Color.Accent">#1D638A</Color>
     <Color x:Key="Color.AccentForeground">#FFFFFF</Color>
-    <Color x:Key="Color.AccentSoft">#E6F0F6</Color>
-    <Color x:Key="Color.Link">#1F5F8B</Color>
-    <Color x:Key="Color.Success">#2B7A57</Color>
+    <Color x:Key="Color.AccentSoft">#E4F0F7</Color>
+    <Color x:Key="Color.Link">#1D638A</Color>
+    <Color x:Key="Color.Success">#297A57</Color>
     <Color x:Key="Color.Danger">#B8423B</Color>
-    <Color x:Key="Color.Shadow">#26303D</Color>
+    <Color x:Key="Color.Shadow">#263340</Color>
     <Color x:Key="Color.Selection">#C8DFEE</Color>
+    <Color x:Key="Badge.Glow">#1D638A</Color>
 
     <SolidColorBrush x:Key="Surface.Canvas" Color="{StaticResource Color.Canvas}" />
     <SolidColorBrush x:Key="Surface.Subtle" Color="{StaticResource Color.Subtle}" />
     <SolidColorBrush x:Key="Surface.Elevated" Color="{StaticResource Color.Elevated}" />
+    <SolidColorBrush x:Key="Surface.ReadingCard" Color="#FFFEFC" />
     <SolidColorBrush x:Key="Surface.Hover" Color="{StaticResource Color.Hover}" />
     <SolidColorBrush x:Key="Border.Hairline" Color="{StaticResource Color.Border}" />
     <SolidColorBrush x:Key="Border.Strong" Color="{StaticResource Color.BorderStrong}" />
+    <SolidColorBrush x:Key="Border.Accent" Color="#A7C7DA" />
     <SolidColorBrush x:Key="Text.Primary" Color="{StaticResource Color.TextPrimary}" />
     <SolidColorBrush x:Key="Text.Secondary" Color="{StaticResource Color.TextSecondary}" />
     <SolidColorBrush x:Key="Text.Muted" Color="{StaticResource Color.TextMuted}" />
@@ -35,4 +38,28 @@
     <SolidColorBrush x:Key="Status.Success" Color="{StaticResource Color.Success}" />
     <SolidColorBrush x:Key="Status.Danger" Color="{StaticResource Color.Danger}" />
     <SolidColorBrush x:Key="Selection.Fill" Color="{StaticResource Color.Selection}" />
+    <SolidColorBrush x:Key="Wave.Fill" Color="#181D638A" />
+
+    <LinearGradientBrush x:Key="Header.Brush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#EDF4F7" Offset="0" />
+        <GradientStop Color="#F6F4EE" Offset="0.55" />
+        <GradientStop Color="#FAF8F4" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="Surface.Capsule" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#FFFFFF" Offset="0" />
+        <GradientStop Color="#F6F3EC" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="Border.Shimmer" StartPoint="0,0.5" EndPoint="1,0.5">
+        <GradientStop Color="#001D638A" Offset="0" />
+        <GradientStop Color="#3B1D638A" Offset="0.3" />
+        <GradientStop Color="#3B5B9DBB" Offset="0.7" />
+        <GradientStop Color="#001D638A" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="Hero.Brush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#E8F1F5" Offset="0" />
+        <GradientStop Color="#F3EFE7" Offset="1" />
+    </LinearGradientBrush>
 </ResourceDictionary>
