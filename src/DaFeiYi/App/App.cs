@@ -141,7 +141,7 @@ namespace LightTranslate {
             ShortcutsReady = hotkeys.Ready;
             if (trayClipboardItem != null) trayClipboardItem.ShortcutKeyDisplayString = hotkeys.ClipboardLabel;
             if (trayOcrItem != null) trayOcrItem.ShortcutKeyDisplayString = hotkeys.OcrLabel;
-            if (showNotice && !settings.MuteHotkeyNotice && hotkeys.Notice.Length > 0 && tray != null) tray.ShowBalloonTip(6000, "大肥译快捷键调整", hotkeys.Notice, Forms.ToolTipIcon.Info);
+            if (showNotice && !hotkeys.Ready && !settings.MuteHotkeyNotice && hotkeys.Notice.Length > 0 && tray != null) tray.ShowBalloonTip(6000, "大肥译快捷键冲突", hotkeys.Notice, Forms.ToolTipIcon.Info);
         }
 
         static Forms.ToolStripMenuItem TrayItem(string text, Action click, string shortcut = null) {
@@ -271,6 +271,7 @@ namespace LightTranslate {
             settingsWindow.WebRequested += () => WebPresenter("");
             settingsWindow.WebChecker = () => Website().CheckConnectionAsync();
             if (webWindow != null) settingsWindow.ShowWebsiteState(webWindow.Connection);
+            if (hotkeys != null && hotkeys.Notice.Length > 0) settingsWindow.ShowHotkeyStatus(hotkeys.Notice);
             settingsWindow.Closed += (s, e) => settingsWindow = null; settingsWindow.Show(); settingsWindow.Activate();
         }
         IntPtr HotkeyHook(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled) {

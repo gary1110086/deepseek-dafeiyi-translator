@@ -253,7 +253,7 @@ namespace LightTranslate {
         readonly Dictionary<string, Button> navigation = new Dictionary<string, Button>();
         RadioButton apiMode, webMode, buttonMode, autoMode, clipboardMode, companionMode;
         CheckBox thinking, copyEnabled, resident, reduced, edgeHide, hideCaption, termPreferences, muteHotkeyNotice;
-        StackPanel apiPage; Border webInfo; TextBlock sectionTitle, sectionHint, connectionSummary, websiteStatus, feedback, shortcutGuide;
+        StackPanel apiPage; Border webInfo; TextBlock sectionTitle, sectionHint, connectionSummary, websiteStatus, feedback, shortcutGuide, hotkeyStatus;
         bool connectionBusy; Button testConnection, loadModels;
         ComboBox interfaceLanguage, targetLanguage, polishStyle, backgroundChoice, visionModel, model, petSize, readingFont, readingSpacing, selKeyBox, clipKeyBox, ocrKeyBox;
         Slider backgroundStrength, delay; ReadingBackdrop backgroundPreview; string customBackground;
@@ -324,7 +324,8 @@ namespace LightTranslate {
             var keysRow = new WrapPanel { Margin = Ui.Pad(0, 0, 0, 8) };
             Action<string, ComboBox> addKey = (lbl, box) => { var t = Ui.Text(lbl + " Ctrl+Alt+", 11, "#AEBFD3"); t.VerticalAlignment = VerticalAlignment.Center; t.Margin = Ui.Pad(0, 0, 5, 0); var sp = Ui.H(t, box); sp.Margin = Ui.Pad(0, 0, 14, 6); keysRow.Children.Add(sp); };
             addKey("取词", selKeyBox); addKey("剪贴板", clipKeyBox); addKey("识字", ocrKeyBox);
-            muteHotkeyNotice = Ui.Check("快捷键自动回退时不弹启动提示", original.MuteHotkeyNotice, Ui.Pad(0, 2, 0, 8));
+            muteHotkeyNotice = Ui.Check("快捷键注册失败时也不弹系统通知", original.MuteHotkeyNotice, Ui.Pad(0, 2, 0, 6));
+            hotkeyStatus = Ui.Text("", 11, "#8CD3DF"); hotkeyStatus.Visibility = Visibility.Collapsed; hotkeyStatus.Margin = Ui.Pad(0, 0, 0, 6);
             shortcutGuide = Ui.Text("", 11, "#AEBFD3");
             Action updGuide = () => shortcutGuide.Text = string.Format("Ctrl + Alt + {0}  读取选区；不支持时尝试复制\nCtrl + Alt + {1}  翻译你已复制的文字\nCtrl + Alt + {2}  屏幕识字 / 截图翻译\nCtrl + 1 / 2 / 3  切换 翻译 / 解释 / 润色    ·    Esc  收起浮窗", selKeyBox.SelectedItem, clipKeyBox.SelectedItem, ocrKeyBox.SelectedItem);
             selKeyBox.SelectionChanged += (s, e) => updGuide(); clipKeyBox.SelectionChanged += (s, e) => updGuide(); ocrKeyBox.SelectionChanged += (s, e) => updGuide(); updGuide();
@@ -332,7 +333,7 @@ namespace LightTranslate {
                 Ui.Labelled("触发方式", Ui.V(modeGrid, clipboardMode, companionMode), "点击才翻译，或选择自动模式；官网和 API 都在肥鱼浮窗显示回答。"),
                 new Expander { Header = Ui.T("取词兼容与屏幕识字"), Margin = Ui.Pad(0, 0, 0, 15), Content = Ui.V(copyEnabled, Ui.Labelled("软件进程名称", copyApps, "直接读不到选区时尝试 Ctrl+C，会更新剪贴板。只对这里列出的软件启用。"), Ui.Text(Ui.T("屏幕识字：可拖选图片中的文字，Shift+拖动框选。识别原文可修改；仅把选中文字交给所选模型。\n本机 OCR 语言：") + OcrService.LanguageSummary(), 11, "#9DAFC7")) },
                 Ui.Labelled("自动模式等待时间", Ui.H(delay, ms), null),
-                Ui.Labelled("自定义快捷键", Ui.V(keysRow, muteHotkeyNotice), "保存后立即生效；若取词快捷键被其他软件占用，会自动顺延到可用按键。"),
+                Ui.Labelled("自定义快捷键", Ui.V(keysRow, hotkeyStatus, muteHotkeyNotice), "保存后立即生效；若取词快捷键被其他软件占用，会静默顺延到可用按键，不再弹系统提示。"),
                 Ui.Card(shortcutGuide, radius: 10)
             );
 
@@ -407,6 +408,7 @@ namespace LightTranslate {
             KeyDown += (s, e) => { if (e.Key == Key.Escape) Close(); };
         }
         void AddSection(Grid frame, string title, StackPanel content) { var sv = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = Ui.Pad(0, 0, 9, 0), Visibility = Visibility.Collapsed }; sections[title] = sv; Ui.Row(frame, sv, 1); }
+        internal void ShowHotkeyStatus(string text) { if (hotkeyStatus != null) { hotkeyStatus.Text = text ?? ""; hotkeyStatus.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible; } }
         internal void ShowWebsiteState(WebsiteState v) { if (websiteStatus != null) { websiteStatus.Text = Ui.T(v.Message); websiteStatus.Foreground = Ui.Brush(v.Ready ? "#8CD3DF" : "#AEBFD3"); } }
         void UpdateConnection() {
             bool web = webMode != null && webMode.IsChecked == true;
