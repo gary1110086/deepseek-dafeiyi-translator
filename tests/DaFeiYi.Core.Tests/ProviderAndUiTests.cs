@@ -70,6 +70,8 @@ public sealed class ProviderAndUiTests
         Assert.Equal("2.1.0", info.Version);
         Assert.True(ReleaseChecker.IsNewer("2.0.0", info.Version));
         Assert.False(ReleaseChecker.IsNewer("2.1.0", info.Version));
+        Assert.Equal(ReleaseCheckStatus.UpdateAvailable, ReleaseChecker.Evaluate("2.0.0", info).Status);
+        Assert.Equal(ReleaseCheckStatus.UpToDate, ReleaseChecker.Evaluate("2.1.2", info).Status);
     }
 
     [Fact]
@@ -122,6 +124,11 @@ public sealed class ProviderAndUiTests
                 Assert.Equal(1, applyCount);
                 Assert.NotNull(liveApplied);
                 Assert.Equal(s.ReadingFontFamily, liveApplied!.ReadingFontFamily);
+
+                var fakeInfo = new ReleaseInfo("2.1.2", "", ReleaseChecker.ReleasesPage, "", "");
+                settingsWin.ApplyReleaseResult(ReleaseChecker.Evaluate("2.1.2", fakeInfo));
+                settingsWin.ApplyReleaseResult(ReleaseChecker.Evaluate("2.0.0", fakeInfo));
+                settingsWin.ApplyReleaseResult(new ReleaseCheckResult(ReleaseCheckStatus.Error, "2.1.2", null, "offline", DateTime.Now));
 
                 var pet = new PetOrbWindow();
                 pet.Show();

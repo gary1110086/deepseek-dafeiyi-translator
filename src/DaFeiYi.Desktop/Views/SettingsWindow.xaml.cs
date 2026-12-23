@@ -18,13 +18,16 @@ public partial class SettingsWindow : Window
 {
     public event Action? WebLoginRequested;
     public Func<Task<WebsiteState>>? WebChecker;
+    public Func<CancellationToken, bool, Task<ReleaseCheckResult>>? UpdateChecker;
 
     private AppSettings _current;
     private readonly Action<AppSettings> _onApply;
     private readonly CancellationTokenSource _cts = new();
     private readonly DispatcherTimer _debounce;
     private string _selectedTheme;
-    private bool _busy, _initializing = true, _pendingTextApply;
+    private string _releaseUrl = ReleaseChecker.ReleasesPage;
+    private ReleaseCheckResult? _lastReleaseResult;
+    private bool _busy, _checkingUpdate, _initializing = true, _pendingTextApply;
 
     public SettingsWindow(AppSettings current, Action<AppSettings> onApply)
     {
@@ -58,6 +61,11 @@ public partial class SettingsWindow : Window
         UpdateThemeCards();
         UpdateTypographyPreview();
         UpdateServicePanels();
+
+        TxtCurrentVer.Text = "v" + AppMeta.Version;
+        if (ReleaseChecker.CachedResult is { } cached) ApplyReleaseResult(cached);
+        else if (!_current.AutoCheckUpdates) ShowUpdateIdle();
+        Loaded += (_, _) => { if (_current.AutoCheckUpdates) _ = CheckForUpdatesAsync(false); };
     }
 
     public void ShowHotkeyStatus(string text)
@@ -129,6 +137,7 @@ public partial class SettingsWindow : Window
         ChkReduced.IsChecked = _current.ReducedMotion;
         ChkEdgeHide.IsChecked = _current.EdgeHide;
         ChkHideCaption.IsChecked = _current.HideIdleCaption;
+        ChkAutoCheckUpdates.IsChecked = _current.AutoCheckUpdates;
     }
 
     private void WireLiveAutoApply()
@@ -169,6 +178,12 @@ public partial class SettingsWindow : Window
         ChkReduced.Click += (_, _) => ApplyNow();
         ChkEdgeHide.Click += (_, _) => ApplyNow();
         ChkHideCaption.Click += (_, _) => ApplyNow();
+        ChkAutoCheckUpdates.Click += (_, _) =>
+        {
+            ApplyNow();
+            if (ChkAutoCheckUpdates.IsChecked == true && ReleaseChecker.CachedResult is null)
+                _ = CheckForUpdatesAsync(false);
+        };
 
         // Debounced live apply for free-text / password inputs (+ immediate flush on LostFocus)
         void WireText(System.Windows.Controls.TextBox tb)
@@ -319,6 +334,7 @@ public partial class SettingsWindow : Window
         if (WpfApplication.Current is not null) ThemeManager.Apply(WpfApplication.Current, pref);
         UpdateThemeCards();
         UpdateTypographyPreview();
+        if (_lastReleaseResult is not null) ApplyReleaseResult(_lastReleaseResult);
         SelectTab("read");
         ApplyNow();
     }
@@ -373,6 +389,7 @@ public partial class SettingsWindow : Window
         s.ReducedMotion = ChkReduced.IsChecked == true;
         s.EdgeHide = ChkEdgeHide.IsChecked == true;
         s.HideIdleCaption = ChkHideCaption.IsChecked == true;
+        s.AutoCheckUpdates = ChkAutoCheckUpdates.IsChecked == true;
 
         PromptEngine.ValidateEndpoint(s.BaseUrl);
         if (string.IsNullOrWhiteSpace(s.Model)) throw new ArgumentException("请填写模型名称。");
@@ -479,24 +496,130 @@ public partial class SettingsWindow : Window
         demo.Show();
     }
 
-    private async void OnCheckUpdate(object sender, RoutedEventArgs e)
+    private void OnCheckUpdate(object sender, RoutedEventArgs e)
     {
+        e.Handled = true;
+        _ = CheckForUpdatesAsync(true);
+    }
+
+    private void OnRailUpdateCardClick(object sender, MouseButtonEventArgs e)
+    {
+        if (ThemeManager.IsInteractive(e.OriginalSource as DependencyObject, RailUpdateCard)) return;
+        if (_lastReleaseResult is { Status: ReleaseCheckStatus.UpdateAvailable })
+        {
+            OpenReleasePage();
+            return;
+        }
+        SelectTab("trig");
+        PageTrig.ScrollToEnd();
+    }
+
+    private void OnOpenReleasePage(object sender, RoutedEventArgs e) => OpenReleasePage();
+
+    private void OpenReleasePage()
+    {
+        try { Process.Start(new ProcessStartInfo(_releaseUrl) { UseShellExecute = true }); }
+        catch { SetFeedback("未能打开浏览器，请手动访问 GitHub Releases 页面。", true); }
+    }
+
+    private void ShowUpdateIdle()
+    {
+        RailUpdateDot.Fill = ThemeManager.Brush("Text.Muted");
+        RailUpdateStatus.Text = "点击检查更新";
+        RailUpdateSub.Text = $"当前 v{AppMeta.Version} · 自动检查已关";
+        TxtUpdatePill.Text = "未检查";
+        TxtUpdatePill.Foreground = ThemeManager.Brush("Text.Secondary");
+        UpdateStatusPill.Background = ThemeManager.Brush("Surface.Elevated");
+        TxtUpdateDetail.Text = "自动检查已关闭，点击下方按钮可随时核对是否为最新版本。";
+        BtnOpenRelease.Content = "打开发行页";
+        BtnOpenRelease.Style = (Style)FindResource("GhostButton");
+    }
+
+    public async Task CheckForUpdatesAsync(bool forceRefresh)
+    {
+        if (_checkingUpdate) return;
+        _checkingUpdate = true;
         BtnUpdateCheck.IsEnabled = false;
-        UpdateNote.Visibility = Visibility.Visible;
-        UpdateNote.Text = "正在检查 GitHub 发行版…";
+        BtnRailRefresh.IsEnabled = false;
+        RailUpdateDot.Fill = ThemeManager.Brush("Accent.Primary");
+        RailUpdateStatus.Text = "正在检查更新…";
+        RailUpdateSub.Text = $"当前 v{AppMeta.Version}";
+        TxtUpdatePill.Text = "检查中…";
+        TxtUpdatePill.Foreground = ThemeManager.Brush("Accent.Primary");
+        UpdateStatusPill.Background = ThemeManager.Brush("Accent.Soft");
+        TxtUpdateDetail.Text = "正在连接 GitHub 核对最新发行版本…";
+
         try
         {
-            var info = await ReleaseChecker.CheckLatestAsync(_cts.Token);
-            if (ReleaseChecker.IsNewer(AppMeta.Version, info.Version))
-            {
-                UpdateNote.Text = $"发现新版 v{info.Version}（点击打开下载页）";
-                UpdateNote.Cursor = System.Windows.Input.Cursors.Hand;
-                UpdateNote.MouseLeftButtonUp += (_, _) => { try { Process.Start(new ProcessStartInfo(info.PageUrl) { UseShellExecute = true }); } catch { } };
-            }
-            else UpdateNote.Text = $"当前已是最新 v{AppMeta.Version}";
+            var fetcher = UpdateChecker ?? ((ct, force) => ReleaseChecker.CheckStatusAsync(ct, force));
+            var result = await fetcher(_cts.Token, forceRefresh);
+            ApplyReleaseResult(result);
         }
-        catch { UpdateNote.Text = "暂无法连接 GitHub，稍后再试。"; }
-        finally { BtnUpdateCheck.IsEnabled = true; }
+        catch (OperationCanceledException) { }
+        catch
+        {
+            ApplyReleaseResult(new ReleaseCheckResult(ReleaseCheckStatus.Error, AppMeta.Version, null, "暂无法连接 GitHub（点击重试）", DateTime.Now));
+        }
+        finally
+        {
+            _checkingUpdate = false;
+            BtnUpdateCheck.IsEnabled = true;
+            BtnRailRefresh.IsEnabled = true;
+        }
+    }
+
+    public void ApplyReleaseResult(ReleaseCheckResult result)
+    {
+        _lastReleaseResult = result;
+        _releaseUrl = result.Remote?.PageUrl ?? ReleaseChecker.ReleasesPage;
+        string checkedTime = result.CheckedAtLocal.ToString("HH:mm");
+
+        switch (result.Status)
+        {
+            case ReleaseCheckStatus.UpdateAvailable when result.Remote is not null:
+                RailUpdateDot.Fill = ThemeManager.Brush("Accent.Primary");
+                RailUpdateStatus.Text = $"发现新版 v{result.Remote.Version}";
+                RailUpdateSub.Text = $"当前 v{result.CurrentVersion} · 点击前往下载 →";
+                RailUpdateCard.BorderBrush = ThemeManager.Brush("Accent.Primary");
+                TxtUpdatePill.Text = $"⬆ 有新版 v{result.Remote.Version}";
+                TxtUpdatePill.Foreground = ThemeManager.Brush("Accent.Foreground");
+                UpdateStatusPill.Background = ThemeManager.Brush("Accent.Primary");
+                TxtUpdateDetail.Text = $"检测到更新版本 v{result.Remote.Version}（当前 v{result.CurrentVersion}），检查于 {checkedTime}。";
+                BtnOpenRelease.Content = $"前往下载 v{result.Remote.Version}";
+                BtnOpenRelease.Style = (Style)FindResource("PrimaryButton");
+                break;
+
+            case ReleaseCheckStatus.UpToDate:
+            case ReleaseCheckStatus.NoReleasePublished:
+                RailUpdateDot.Fill = ThemeManager.Brush("Status.Success");
+                RailUpdateStatus.Text = "已是最新版本";
+                RailUpdateSub.Text = result.Remote is not null
+                    ? $"当前 v{result.CurrentVersion} · 线上 v{result.Remote.Version}"
+                    : $"当前 v{result.CurrentVersion} · 最新";
+                RailUpdateCard.BorderBrush = ThemeManager.Brush("Border.Hairline");
+                TxtUpdatePill.Text = "✓ 已是最新版本";
+                TxtUpdatePill.Foreground = ThemeManager.Brush("Status.Success");
+                UpdateStatusPill.Background = ThemeManager.Brush("Surface.Elevated");
+                TxtUpdateDetail.Text = result.Remote is not null
+                    ? $"当前已安装最新可用版本 v{result.CurrentVersion}（GitHub 公开版 v{result.Remote.Version}），检查于 {checkedTime}。"
+                    : $"当前已安装最新版本 v{result.CurrentVersion}（线上暂未发布更高版本），检查于 {checkedTime}。";
+                BtnOpenRelease.Content = "打开发行页";
+                BtnOpenRelease.Style = (Style)FindResource("GhostButton");
+                break;
+
+            default:
+                RailUpdateDot.Fill = ThemeManager.Brush("Status.Danger");
+                RailUpdateStatus.Text = "检查失败 · 点 ↻ 重试";
+                RailUpdateSub.Text = $"当前 v{result.CurrentVersion} · 未连上 GitHub";
+                RailUpdateCard.BorderBrush = ThemeManager.Brush("Border.Hairline");
+                TxtUpdatePill.Text = "暂未连上";
+                TxtUpdatePill.Foreground = ThemeManager.Brush("Status.Danger");
+                UpdateStatusPill.Background = ThemeManager.Brush("Surface.Elevated");
+                TxtUpdateDetail.Text = $"暂时无法连接 GitHub 核对版本（检查于 {checkedTime}），当前本地版本为 v{result.CurrentVersion}，可稍后点击重试或直接打开发行页。";
+                BtnOpenRelease.Content = "打开发行页";
+                BtnOpenRelease.Style = (Style)FindResource("GhostButton");
+                break;
+        }
     }
 
     private void SetFeedback(string text, bool isError, bool pending = false)

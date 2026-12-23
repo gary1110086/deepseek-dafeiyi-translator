@@ -276,12 +276,92 @@ const guard=(names,prompt)=>{const e=editor();if(e&&(e.value||e.innerText||'').t
 
 public sealed record ReleaseInfo(string Version, string Notes, string PageUrl, string ZipUrl, string HashUrl);
 
+public enum ReleaseCheckStatus { UpToDate, UpdateAvailable, NoReleasePublished, Error }
+
+public sealed record ReleaseCheckResult(
+    ReleaseCheckStatus Status,
+    string CurrentVersion,
+    ReleaseInfo? Remote,
+    string Message,
+    DateTime CheckedAtLocal);
+
 public static class ReleaseChecker
 {
     public const string LatestApi = "https://api.github.com/repositories/1209800414/releases/latest";
     public const string ReleasesPage = "https://github.com/gary1110086/dafeiyi/releases/latest";
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
+    private static readonly object CacheLock = new();
+    private static ReleaseCheckResult? _cached;
+
+    public static ReleaseCheckResult? CachedResult
+    {
+        get { lock (CacheLock) return _cached; }
+    }
+
+    public static async Task<ReleaseCheckResult> CheckStatusAsync(CancellationToken ct, bool forceRefresh = false)
+    {
+        if (!forceRefresh)
+        {
+            lock (CacheLock)
+            {
+                if (_cached is not null && (DateTime.Now - _cached.CheckedAtLocal) < TimeSpan.FromMinutes(10))
+                    return _cached;
+            }
+        }
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, LatestApi);
+            req.Headers.UserAgent.ParseAdd("DaFeiYi/" + AppMeta.Version);
+            req.Headers.Accept.ParseAdd("application/vnd.github+json");
+            using var resp = await Http.SendAsync(req, ct).ConfigureAwait(false);
+
+            ReleaseCheckResult result;
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                result = new ReleaseCheckResult(
+                    ReleaseCheckStatus.NoReleasePublished,
+                    AppMeta.Version,
+                    null,
+                    $"已是最新版本（v{AppMeta.Version}）",
+                    DateTime.Now);
+            }
+            else if (!resp.IsSuccessStatusCode)
+            {
+                return new ReleaseCheckResult(
+                    ReleaseCheckStatus.Error,
+                    AppMeta.Version,
+                    null,
+                    "暂无法连接 GitHub（点击重试）",
+                    DateTime.Now);
+            }
+            else
+            {
+                string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var info = ParseRelease(json);
+                result = Evaluate(AppMeta.Version, info);
+            }
+
+            lock (CacheLock) _cached = result;
+            return result;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch
+        {
+            return new ReleaseCheckResult(
+                ReleaseCheckStatus.Error,
+                AppMeta.Version,
+                null,
+                "暂无法连接 GitHub（点击重试）",
+                DateTime.Now);
+        }
+    }
+
+    public static ReleaseCheckResult Evaluate(string currentVersion, ReleaseInfo info) =>
+        IsNewer(currentVersion, info.Version)
+            ? new ReleaseCheckResult(ReleaseCheckStatus.UpdateAvailable, currentVersion, info, $"发现新版本 v{info.Version}", DateTime.Now)
+            : new ReleaseCheckResult(ReleaseCheckStatus.UpToDate, currentVersion, info, $"已是最新版本（v{currentVersion}）", DateTime.Now);
 
     public static async Task<ReleaseInfo> CheckLatestAsync(CancellationToken ct)
     {

@@ -54,6 +54,7 @@ public sealed class StorageAndCompatTests
             s.PaperWatermark = true;
             s.WatermarkOpacity = 22;
             s.BackgroundTheme = "portrait";
+            s.AutoCheckUpdates = false;
             SettingsStore.Save(s, file);
 
             var v21 = SettingsStore.Load(file);
@@ -63,6 +64,7 @@ public sealed class StorageAndCompatTests
             Assert.Equal(23, v21.ReadingFontSize);
             Assert.Equal(22, v21.WatermarkOpacity);
             Assert.Equal("portrait", v21.BackgroundTheme);
+            Assert.False(v21.AutoCheckUpdates);
         }
         finally { Directory.Delete(dir, true); }
     }

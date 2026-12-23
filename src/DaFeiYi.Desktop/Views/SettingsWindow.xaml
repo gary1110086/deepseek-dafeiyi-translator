@@ -60,9 +60,27 @@
 
                     <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom">
                         <Border Height="1" Background="{DynamicResource Border.Hairline}" Margin="0,0,0,10" />
-                        <Button Content="体验划词示例" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" FontSize="11" Padding="10,6" Click="OnOpenDemo" />
-                        <Button x:Name="BtnUpdateCheck" Content="检查更新 · v2.1.1" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" FontSize="11" Padding="10,6" Click="OnCheckUpdate" />
-                        <TextBlock x:Name="UpdateNote" Visibility="Collapsed" FontSize="10" Foreground="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Margin="10,4,4,0" />
+                        <Button Content="体验划词示例" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" FontSize="11" Padding="10,6" Margin="0,0,0,6" Click="OnOpenDemo" />
+
+                        <!-- Always-Visible Live Update Status Card -->
+                        <Border x:Name="RailUpdateCard" Padding="9,8" CornerRadius="10"
+                                Background="{DynamicResource Surface.Elevated}"
+                                BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1"
+                                Cursor="Hand" ToolTip="点击查看版本详情或前往更新" MouseLeftButtonUp="OnRailUpdateCardClick">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button x:Name="BtnRailRefresh" DockPanel.Dock="Right" Content="↻" Style="{StaticResource IconButton}"
+                                            Width="20" Height="20" FontSize="12" ToolTip="立即重新检查更新" Click="OnCheckUpdate" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse x:Name="RailUpdateDot" Width="7" Height="7" Fill="{DynamicResource Accent.Primary}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock x:Name="RailUpdateStatus" Text="正在检查版本…" FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Text.Primary}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock x:Name="RailUpdateSub" Text="当前 v2.1.2" FontSize="10"
+                                           Foreground="{DynamicResource Text.Muted}" Margin="13,3,0,0" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -367,7 +385,36 @@
                             <CheckBox x:Name="ChkReduced" Content="减少动态" VerticalAlignment="Center" />
                         </StackPanel>
                         <CheckBox x:Name="ChkEdgeHide" Content="拖至屏幕左右边缘时自动收起探头" Margin="0,0,0,6" />
-                        <CheckBox x:Name="ChkHideCaption" Content="空闲时隐藏状态标签" />
+                        <CheckBox x:Name="ChkHideCaption" Content="空闲时隐藏状态标签" Margin="0,0,0,16" />
+
+                        <!-- Version & Software Updates Section -->
+                        <TextBlock Text="版本与更新" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,8" />
+                        <Border Padding="12,11" CornerRadius="11"
+                                Background="{DynamicResource Surface.Subtle}"
+                                BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Border x:Name="UpdateStatusPill" DockPanel.Dock="Right" Padding="8,2.5" CornerRadius="9"
+                                            Background="{DynamicResource Accent.Soft}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="TxtUpdatePill" Text="检查中…" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent.Primary}" />
+                                    </Border>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="当前版本" FontSize="12" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="TxtCurrentVer" Text="v2.1.2" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <TextBlock x:Name="TxtUpdateDetail" Text="正在连接 GitHub 核对最新发行版本…" FontSize="11"
+                                           Foreground="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,9" />
+
+                                <CheckBox x:Name="ChkAutoCheckUpdates" Content="打开设置时自动检查是否为最新版本" Margin="0,0,0,10" />
+
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="BtnUpdateCheck" Content="立即检查更新" Padding="12,5" Margin="0,0,8,0" Click="OnCheckUpdate" />
+                                    <Button x:Name="BtnOpenRelease" Content="打开发行页" Style="{StaticResource GhostButton}" Padding="10,5" Click="OnOpenReleasePage" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
 

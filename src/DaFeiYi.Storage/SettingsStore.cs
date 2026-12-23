@@ -63,6 +63,7 @@ public static class SettingsStore
             s.InterfaceLanguage = GetStr(root, "interfaceLanguage", s.InterfaceLanguage);
             s.TargetLanguage = GetStr(root, "targetLanguage", s.TargetLanguage);
             s.OnboardingSeen = GetBool(root, "onboardingSeen", s.OnboardingSeen);
+            s.AutoCheckUpdates = GetBool(root, "autoCheckUpdates", s.AutoCheckUpdates);
 
             s.SelectionKey = GetStr(root, "selectionKey", s.SelectionKey);
             s.ClipboardKey = GetStr(root, "clipboardKey", s.ClipboardKey);
@@ -134,6 +135,7 @@ public static class SettingsStore
             ["interfaceLanguage"] = s.InterfaceLanguage,
             ["targetLanguage"] = s.TargetLanguage,
             ["onboardingSeen"] = s.OnboardingSeen,
+            ["autoCheckUpdates"] = s.AutoCheckUpdates,
             ["selectionKey"] = s.SelectionKey,
             ["clipboardKey"] = s.ClipboardKey,
             ["ocrKey"] = s.OcrKey,

@@ -4,7 +4,7 @@ namespace DaFeiYi.Core;
 
 public static class AppMeta
 {
-    public const string Version = "2.1.1";
+    public const string Version = "2.1.2";
     public const string ProductName = "大肥译";
     public const string BuildTag = "dafeiyi-v2.1";
 }
@@ -148,6 +148,7 @@ public sealed class AppSettings
     public string TargetLanguage { get; set; } = "auto";
     public string PolishStyle { get; set; } = "academic";
     public bool OnboardingSeen { get; set; }
+    public bool AutoCheckUpdates { get; set; } = true;
 
     // v2.1 Whale Plugin Appearance & Typography
     public string UiTheme { get; set; } = "ocean"; // "ocean" | "paper" | "ink" | "system"
