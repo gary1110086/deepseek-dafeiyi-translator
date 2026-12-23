@@ -60,10 +60,9 @@ public sealed class AppOrchestrator : IDisposable
     private DispatcherTimer? _poll;
     private Forms.NotifyIcon? _tray;
     private Icon? _trayIcon;
-    private Forms.ToolStripMenuItem? _trayMode, _trayDirection, _trayTheme, _trayService, _trayPause, _trayResident, _trayClipItem, _trayOcrItem;
+    private Forms.ToolStripMenuItem? _trayMode, _trayDirection, _trayPause, _trayResident, _trayClipItem, _trayOcrItem;
     private readonly Dictionary<string, Forms.ToolStripMenuItem> _modeItems = [];
     private readonly Dictionary<string, Forms.ToolStripMenuItem> _dirItems = [];
-    private readonly Dictionary<string, Forms.ToolStripMenuItem> _themeItems = [];
 
     private CancellationTokenSource? _reqCts, _ocrCts;
     private CachedResult? _activeConv, _readingConv;
@@ -167,7 +166,6 @@ public sealed class AppOrchestrator : IDisposable
         };
         Reader.SpeechPreferencesChanged += (v, r) => { _settings.SpeechVoice = v; _settings.SpeechRate = r; Reader.ApplySettings(_settings); SaveQuietly(); };
         Reader.ServiceRequested += ChangeService;
-        Reader.TriggerModeRequested += m => ChangeMode(m, false);
         Reader.FollowRequested += q => _ = (_readingFocused ? ReadingAskAsync(q) : RequestAsync(TranslateMode.Followup, q));
         Reader.DismissRequested += Dismiss;
         Reader.SettingsRequested += OpenSettings;
@@ -205,9 +203,6 @@ public sealed class AppOrchestrator : IDisposable
         Orb.ScreenRequested += () => _ = StartOcrAsync();
         Orb.ClipboardRequested += () => _ = ClipboardRequestAsync();
         Orb.ResultRequested += OpenReader;
-        Orb.ReadingRequested += OpenReadingManager;
-        Orb.HistoryRequested += () => { OpenReader(); Reader.ShowHistoryMenu(); };
-        Orb.TermsRequested += OpenTerms;
         Orb.SettingsRequested += OpenSettings;
         Orb.DisableRequested += () => SetResident(false);
         Orb.ModeRequested += m => ChangeMode(m);
@@ -278,7 +273,15 @@ public sealed class AppOrchestrator : IDisposable
         _tray = new Forms.NotifyIcon { Icon = _trayIcon ?? SystemIcons.Application, Text = "大肥译 · 学术精读", Visible = true };
         var menu = new Forms.ContextMenuStrip();
 
-        _trayMode = new Forms.ToolStripMenuItem("工作模式");
+        // First-principles minimal tray: 7 crisp top-level rows
+        menu.Items.Add(TrayItem("打开阅读浮窗", OpenReader));
+        _trayOcrItem = TrayItem("屏幕识字 / 框图", () => _ = StartOcrAsync(), "Ctrl+Alt+" + _settings.OcrKey);
+        _trayClipItem = TrayItem("翻译剪贴板", () => _ = ClipboardRequestAsync(), "Ctrl+Alt+" + _settings.ClipboardKey);
+        menu.Items.Add(_trayOcrItem);
+        menu.Items.Add(_trayClipItem);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
+        _trayMode = new Forms.ToolStripMenuItem("模式 · 小胶囊");
         foreach (var (lbl, m) in new[] { ("选中 → 小胶囊", "button"), ("选中 → 自动翻译", "auto"), ("剪贴板自动翻译", "clipboard"), ("仅陪伴 · 关划词", "companion") })
         {
             string mode = m;
@@ -286,8 +289,9 @@ public sealed class AppOrchestrator : IDisposable
             _modeItems[mode] = it;
             _trayMode.DropDownItems.Add(it);
         }
-        menu.Items.Add(_trayMode);
-
+        _trayMode.DropDownItems.Add(new Forms.ToolStripSeparator());
+        _trayPause = TrayItem("暂停自动识别", () => { _settings.Enabled = !_settings.Enabled; _clipboardWatch.Reset(Win32Native.GetClipboardSequenceNumber()); Dismiss(); SaveQuietly(); UpdateTray(); Orb.ApplyPreferences(_settings); });
+        _trayMode.DropDownItems.Add(_trayPause);
         _trayDirection = new Forms.ToolStripMenuItem("翻译方向");
         foreach (string code in new[] { "auto", "zh-CN", "en", "ja" })
         {
@@ -296,42 +300,17 @@ public sealed class AppOrchestrator : IDisposable
             _dirItems[c] = it;
             _trayDirection.DropDownItems.Add(it);
         }
-        menu.Items.Add(_trayDirection);
-
-        _trayTheme = new Forms.ToolStripMenuItem("大肥鱼皮肤");
-        foreach (var (lbl, th) in new[] { ("海盐肥鱼 Ocean", "ocean"), ("晨汐宣纸 Paper", "paper"), ("深海墨夜 Ink", "ink"), ("跟随系统", "system") })
-        {
-            string theme = th;
-            var it = TrayItem(lbl, () => ChangeTheme(theme));
-            _themeItems[theme] = it;
-            _trayTheme.DropDownItems.Add(it);
-        }
-        menu.Items.Add(_trayTheme);
-
-        _trayPause = TrayItem("暂停自动识别", () => { _settings.Enabled = !_settings.Enabled; _clipboardWatch.Reset(Win32Native.GetClipboardSequenceNumber()); Dismiss(); SaveQuietly(); UpdateTray(); Orb.ApplyPreferences(_settings); });
-        menu.Items.Add(_trayPause);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
-        menu.Items.Add(TrayItem("打开阅读浮窗", OpenReader));
-        menu.Items.Add(TrayItem("多材料图文提问", OpenReadingManager));
-        _trayClipItem = TrayItem("翻译剪贴板", () => _ = ClipboardRequestAsync(), "Ctrl+Alt+" + _settings.ClipboardKey);
-        _trayOcrItem = TrayItem("屏幕识字 / 框图", () => _ = StartOcrAsync(), "Ctrl+Alt+" + _settings.OcrKey);
-        menu.Items.Add(_trayClipItem);
-        menu.Items.Add(_trayOcrItem);
-
-        var rec = new Forms.ToolStripMenuItem("历史与术语");
-        rec.DropDownItems.Add(TrayItem("最近 30 条历史", () => { OpenReader(); Reader.ShowHistoryMenu(); }));
-        rec.DropDownItems.Add(TrayItem("术语本", OpenTerms));
-        menu.Items.Add(rec);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
-        _trayService = new Forms.ToolStripMenuItem("模型连接");
-        _trayService.DropDownItems.Add(TrayItem("DeepSeek API", () => ChangeService("api", _settings.Model, _settings.Thinking)));
-        _trayService.DropDownItems.Add(TrayItem("DeepSeek 官网账号", () => ChangeService("web", _settings.Model, _settings.Thinking)));
-        menu.Items.Add(_trayService);
-
+        _trayMode.DropDownItems.Add(_trayDirection);
         _trayResident = TrayItem("显示桌面肥鱼", () => SetResident(!_settings.ResidentOrb));
-        menu.Items.Add(_trayResident);
+        _trayMode.DropDownItems.Add(_trayResident);
+        menu.Items.Add(_trayMode);
+
+        var tools = new Forms.ToolStripMenuItem("工具");
+        tools.DropDownItems.Add(TrayItem("多材料图文提问", OpenReadingManager));
+        tools.DropDownItems.Add(TrayItem("最近历史", () => { OpenReader(); Reader.ShowHistoryMenu(); }));
+        tools.DropDownItems.Add(TrayItem("术语本", OpenTerms));
+        menu.Items.Add(tools);
+
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(TrayItem("设置…", OpenSettings));
         menu.Items.Add(TrayItem("退出大肥译", () => _ = ExitAsync()));
@@ -347,11 +326,10 @@ public sealed class AppOrchestrator : IDisposable
         if (_tray is null) return;
         foreach (var (k, it) in _modeItems) it.Checked = _settings.Mode == k;
         foreach (var (k, it) in _dirItems) it.Checked = _settings.TargetLanguage == k;
-        foreach (var (k, it) in _themeItems) it.Checked = _settings.UiTheme == k;
-        if (_trayMode is not null) _trayMode.Text = "工作模式 · " + (_settings.Mode switch { "companion" => "陪伴", "clipboard" => "剪贴板", "auto" => "自动", _ => "小胶囊" });
+        if (_trayMode is not null) _trayMode.Text = _settings.Enabled
+            ? "模式 · " + (_settings.Mode switch { "companion" => "陪伴", "clipboard" => "剪贴板", "auto" => "自动", _ => "小胶囊" })
+            : "模式 · 已暂停";
         if (_trayDirection is not null) _trayDirection.Text = "翻译方向 · " + LanguageEngine.TargetShort(_settings.TargetLanguage);
-        if (_trayTheme is not null) _trayTheme.Text = "大肥鱼皮肤 · " + (_settings.UiTheme switch { "ocean" => "海盐", "paper" => "晨纸", "ink" => "墨夜", _ => "自动" });
-        if (_trayService is not null) _trayService.Text = "连接 · " + (_settings.Service == "web" ? "官网" : "API");
         if (_trayResident is not null) _trayResident.Checked = _settings.ResidentOrb;
         if (_trayPause is not null) { _trayPause.Checked = !_settings.Enabled; _trayPause.Text = _settings.Enabled ? "暂停自动识别" : "恢复自动识别"; }
         _tray.Text = $"大肥译 v{AppMeta.Version} · " + IdleCaption;

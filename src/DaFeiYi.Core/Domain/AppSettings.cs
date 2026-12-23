@@ -4,7 +4,7 @@ namespace DaFeiYi.Core;
 
 public static class AppMeta
 {
-    public const string Version = "2.1.2";
+    public const string Version = "2.1.3";
     public const string ProductName = "大肥译";
     public const string BuildTag = "dafeiyi-v2.1";
 }

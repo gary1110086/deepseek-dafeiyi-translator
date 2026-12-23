@@ -32,7 +32,6 @@ public partial class ReaderCardWindow : Window
     public event Action<bool, int, string?>? WatermarkRequested;
     public event Action<string, int>? SpeechPreferencesChanged;
     public event Action<string, string, bool>? ServiceRequested;
-    public event Action<string>? TriggerModeRequested;
     public event Action<CachedResult>? RecentRequested;
     public event Action<TermEntry>? TermClicked;
     public event Action<WpfDataObject>? ImagesDropped;
@@ -562,31 +561,19 @@ public partial class ReaderCardWindow : Window
 
     private void OnMoreClick(object sender, RoutedEventArgs e)
     {
+        // First-principles minimal menu: zero duplication with Aa (skin/font/size)
         var menu = new ContextMenu { PlacementTarget = BtnMore, Placement = PlacementMode.Bottom };
-
-        var themeSub = new MenuItem { Header = "大肥鱼皮肤", Icon = MenuIcons.Create("theme") };
-        themeSub.Items.Add(ThemeManager.MakeMenuItem("海盐肥鱼 Ocean（推荐）", () => ThemeRequested?.Invoke("ocean"), true, _settings.UiTheme == "ocean"));
-        themeSub.Items.Add(ThemeManager.MakeMenuItem("晨汐宣纸 Paper（暖白）", () => ThemeRequested?.Invoke("paper"), true, _settings.UiTheme == "paper"));
-        themeSub.Items.Add(ThemeManager.MakeMenuItem("深海墨夜 Ink（夜读）", () => ThemeRequested?.Invoke("ink"), true, _settings.UiTheme == "ink"));
-        themeSub.Items.Add(ThemeManager.MakeMenuItem("跟随 Windows 明暗", () => ThemeRequested?.Invoke("system"), true, _settings.UiTheme == "system"));
-        menu.Items.Add(themeSub);
-
-        var fontSub = new MenuItem { Header = $"阅读字体 · {FontPresets.DisplayName(_settings.ReadingFontFamily)}", Icon = MenuIcons.Create("size") };
-        foreach (var preset in FontPresets.All)
-        {
-            string id = preset.Id;
-            fontSub.Items.Add(ThemeManager.MakeMenuItem(preset.Label, () => FontFamilyRequested?.Invoke(id), true,
-                string.Equals(_settings.ReadingFontFamily, id, StringComparison.OrdinalIgnoreCase)));
-        }
-        fontSub.Items.Add(new Separator());
-        fontSub.Items.Add(ThemeManager.MakeMenuItem("更多系统字体与细调 (Aa)…", ToggleAaPopover));
-        menu.Items.Add(fontSub);
+        menu.Items.Add(ThemeManager.MakeMenuItem("最近历史", ShowHistoryMenu, icon: "history"));
+        menu.Items.Add(ThemeManager.MakeMenuItem("术语本", () => TermsRequested?.Invoke(), icon: "bookmark"));
+        menu.Items.Add(ThemeManager.MakeMenuItem("多材料图文提问", () => ReadingManagerRequested?.Invoke(), icon: "result"));
+        menu.Items.Add(ThemeManager.MakeMenuItem("屏幕识字 / 框图", () => ScreenRequested?.Invoke(), icon: "screen", shortcut: $"Ctrl+Alt+{_settings.OcrKey}"));
+        menu.Items.Add(new Separator());
 
         var modelSub = new MenuItem { Header = $"模型 · {PromptEngine.ProviderCaption(_settings)}", Icon = MenuIcons.Create("actions") };
         foreach (string m in new[] { "deepseek-flash", "deepseek-v4-pro" })
         {
             string model = m;
-            modelSub.Items.Add(ThemeManager.MakeMenuItem(m == "deepseek-flash" ? "API · Flash（日常高速）" : "API · Pro（复杂推理）",
+            modelSub.Items.Add(ThemeManager.MakeMenuItem(m == "deepseek-flash" ? "API · Flash（高速）" : "API · Pro（推理）",
                 () => ServiceRequested?.Invoke("api", model, _settings.Thinking), true, _settings.Service == "api" && _settings.Model == model));
         }
         modelSub.Items.Add(ThemeManager.MakeMenuItem("DeepSeek 官网账号", () => ServiceRequested?.Invoke("web", _settings.Model, _settings.Thinking), true, _settings.Service == "web"));
@@ -596,20 +583,6 @@ public partial class ReaderCardWindow : Window
         modelSub.Items.Add(thinkItem);
         menu.Items.Add(modelSub);
 
-        var modeSub = new MenuItem { Header = "划词模式", Icon = MenuIcons.Create("label") };
-        foreach (var (lbl, m) in new[] { ("选中 → 小胶囊", "button"), ("选中 → 自动翻译", "auto"), ("剪贴板自动翻译", "clipboard"), ("仅陪伴（关划词）", "companion") })
-        {
-            string mode = m;
-            modeSub.Items.Add(ThemeManager.MakeMenuItem(lbl, () => TriggerModeRequested?.Invoke(mode), true, _settings.Mode == mode));
-        }
-        menu.Items.Add(modeSub);
-
-        menu.Items.Add(new Separator());
-        menu.Items.Add(ThemeManager.MakeMenuItem("最近 30 条历史", ShowHistoryMenu, icon: "history"));
-        menu.Items.Add(ThemeManager.MakeMenuItem("打开术语本", () => TermsRequested?.Invoke(), icon: "bookmark"));
-        menu.Items.Add(ThemeManager.MakeMenuItem("屏幕识字 / 框图公式", () => ScreenRequested?.Invoke(), icon: "screen", shortcut: $"Ctrl+Alt+{_settings.OcrKey}"));
-        menu.Items.Add(ThemeManager.MakeMenuItem("多材料图文提问", () => ReadingManagerRequested?.Invoke(), icon: "result"));
-        menu.Items.Add(new Separator());
         menu.Items.Add(ThemeManager.MakeMenuItem("设置…", () => SettingsRequested?.Invoke(), icon: "settings"));
         menu.IsOpen = true;
     }

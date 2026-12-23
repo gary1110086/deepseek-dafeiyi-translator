@@ -126,12 +126,12 @@ public static class EdgeArt
 
 public sealed class PetOrbWindow : Window
 {
-    public event Action? ScreenRequested, ClipboardRequested, ResultRequested, SettingsRequested, DisableRequested, PositionChanged, InteractionStarted, PreferencesChanged, HistoryRequested, TermsRequested, ReadingRequested;
+    public event Action? ScreenRequested, ClipboardRequested, ResultRequested, SettingsRequested, DisableRequested, PositionChanged, InteractionStarted, PreferencesChanged;
     public event Action<string>? ModeRequested;
 
     private readonly ContextMenu _menu = new();
-    private readonly MenuItem _companionItem;
-    private readonly MenuItem _modeHeading;
+    private readonly MenuItem _modeMenu;
+    private readonly List<MenuItem> _modeItems = [];
     private readonly Border _ball, _pill;
     private readonly WpfImage _portrait = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
     private readonly TextBlock _fallback = new() { Text = "译", FontSize = 30, FontWeight = FontWeights.SemiBold, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -150,7 +150,7 @@ public sealed class PetOrbWindow : Window
     private double _dockY, _lastEdge = -1;
     private long _lastTick, _statusDeadline, _captionDeadline, _nextMicro = 30000, _chainDeadline;
     private int _chain = -1, _shownIndex = -1;
-    private bool _previewing, _pressed, _dragged;
+    private bool _previewing, _pressed, _dragged, _isCompanion;
     private WpfPoint _origin;
     private WpfRect _initialBounds;
 
@@ -198,9 +198,7 @@ public sealed class PetOrbWindow : Window
         _pill.MouseRightButtonDown += (_, _) => InteractionStarted?.Invoke();
         SourceInitialized += (_, _) => Win32Native.MakeNonActivating(this);
 
-        _modeHeading = new MenuItem { Header = "工作模式", IsEnabled = false, Icon = MenuIcons.Create("actions") };
-        _companionItem = ThemeManager.MakeMenuItem("仅陪伴 · 关闭划词", () => ModeRequested?.Invoke("companion"), true, icon: "companion");
-        _companionItem.Tag = "companion";
+        _modeMenu = new MenuItem { Header = "模式 · 小胶囊", Icon = MenuIcons.Create("actions") };
 
         BuildMenu();
 
@@ -257,26 +255,21 @@ public sealed class PetOrbWindow : Window
 
     private void BuildMenu()
     {
-        _menu.Items.Add(_modeHeading);
-        AddMode("选中 → 小胶囊", "button", "label");
-        AddMode("选中 → 自动翻译", "auto", "actions");
-        AddMode("剪贴板 → 自动翻译", "clipboard", "clipboard");
-        _menu.Items.Add(_companionItem);
-        _menu.Items.Add(new Separator());
+        // First-principles minimal menu: 6 crisp top-level rows
         _menu.Items.Add(ThemeManager.MakeMenuItem("打开阅读浮窗", () => ResultRequested?.Invoke(), icon: "result"));
         _menu.Items.Add(ThemeManager.MakeMenuItem("屏幕识字 / 框图", () => ScreenRequested?.Invoke(), icon: "screen"));
         _menu.Items.Add(ThemeManager.MakeMenuItem("翻译剪贴板", () => ClipboardRequested?.Invoke(), icon: "clipboard"));
-        _menu.Items.Add(ThemeManager.MakeMenuItem("多材料图文提问", () => ReadingRequested?.Invoke(), icon: "result"));
-
-        var records = new MenuItem { Header = "历史与术语", Icon = MenuIcons.Create("bookmark") };
-        records.Items.Add(ThemeManager.MakeMenuItem("最近 30 条历史", () => HistoryRequested?.Invoke(), icon: "history"));
-        records.Items.Add(ThemeManager.MakeMenuItem("术语本", () => TermsRequested?.Invoke(), icon: "bookmark"));
-        _menu.Items.Add(records);
         _menu.Items.Add(new Separator());
 
-        var play = new MenuItem { Header = "和肥鱼互动", Icon = MenuIcons.Create("heart") };
-        play.Items.Add(ThemeManager.MakeMenuItem("摸摸头", () => PlayInteraction("head_pat"), icon: "heart"));
-        play.Items.Add(ThemeManager.MakeMenuItem("喂一口 token", () => PlayInteraction("eat_token"), icon: "food"));
+        AddMode("选中 → 小胶囊", "button", "label");
+        AddMode("选中 → 自动翻译", "auto", "actions");
+        AddMode("剪贴板 → 自动翻译", "clipboard", "clipboard");
+        AddMode("仅陪伴 · 关闭划词", "companion", "companion");
+        _menu.Items.Add(_modeMenu);
+
+        var petMenu = new MenuItem { Header = "大肥鱼", Icon = MenuIcons.Create("heart") };
+        petMenu.Items.Add(ThemeManager.MakeMenuItem("摸摸头", () => PlayInteraction("head_pat"), icon: "heart"));
+        petMenu.Items.Add(ThemeManager.MakeMenuItem("喂一口 token", () => PlayInteraction("eat_token"), icon: "food"));
         var previews = new MenuItem { Header = "动作预览", Icon = MenuIcons.Create("actions") };
         (string Key, string Label)[] actions =
         [
@@ -286,11 +279,9 @@ public sealed class PetOrbWindow : Window
             ("head_pat", "摸摸头"), ("poke", "戳戳"), ("tail", "摆尾"), ("eat_token", "吃 token")
         ];
         foreach (var (k, l) in actions) previews.Items.Add(ThemeManager.MakeMenuItem(l, () => Preview(k, l)));
-        play.Items.Add(new Separator());
-        play.Items.Add(previews);
-        _menu.Items.Add(play);
+        petMenu.Items.Add(previews);
+        petMenu.Items.Add(new Separator());
 
-        var display = new MenuItem { Header = "显示与收起", Icon = MenuIcons.Create("edge") };
         var sizes = new MenuItem { Header = "大小", Icon = MenuIcons.Create("size") };
         foreach (int sz in new[] { 144, 176, 208 })
         {
@@ -303,7 +294,7 @@ public sealed class PetOrbWindow : Window
             _menu.Opened += (_, _) => item.IsChecked = PetSize == chosen;
             sizes.Items.Add(item);
         }
-        display.Items.Add(sizes);
+        petMenu.Items.Add(sizes);
 
         var reduce = ThemeManager.MakeMenuItem("减少动态", null, true, icon: "motion");
         reduce.Click += (_, _) => { ApplyMotion(reduce.IsChecked); PreferencesChanged?.Invoke(); };
@@ -312,11 +303,15 @@ public sealed class PetOrbWindow : Window
         var capOpt = ThemeManager.MakeMenuItem("空闲时隐藏文字", null, true, icon: "label");
         capOpt.Click += (_, _) => { HideIdleCaption = capOpt.IsChecked; PreferencesChanged?.Invoke(); };
         _menu.Opened += (_, _) => { reduce.IsChecked = ReducedMotion; edgeOpt.IsChecked = EdgeHide; capOpt.IsChecked = HideIdleCaption; };
-        display.Items.Add(reduce); display.Items.Add(edgeOpt); display.Items.Add(capOpt);
-        _menu.Items.Add(display);
+        petMenu.Items.Add(reduce);
+        petMenu.Items.Add(edgeOpt);
+        petMenu.Items.Add(capOpt);
+        petMenu.Items.Add(new Separator());
+        petMenu.Items.Add(ThemeManager.MakeMenuItem("收起桌面肥鱼", () => DisableRequested?.Invoke(), icon: "companion"));
+        _menu.Items.Add(petMenu);
 
+        _menu.Items.Add(new Separator());
         _menu.Items.Add(ThemeManager.MakeMenuItem("设置…", () => SettingsRequested?.Invoke(), icon: "settings"));
-        _menu.Items.Add(ThemeManager.MakeMenuItem("收起桌面肥鱼", () => DisableRequested?.Invoke(), icon: "hide"));
         _menu.PlacementTarget = _ball;
         _menu.Placement = PlacementMode.Left;
     }
@@ -325,7 +320,8 @@ public sealed class PetOrbWindow : Window
     {
         var item = ThemeManager.MakeMenuItem(text, () => ModeRequested?.Invoke(mode), true, icon: icon);
         item.Tag = mode;
-        _menu.Items.Add(item);
+        _modeItems.Add(item);
+        _modeMenu.Items.Add(item);
     }
 
     public void SetStatus(string state, string text, int durationMs)
@@ -359,9 +355,11 @@ public sealed class PetOrbWindow : Window
 
     public void ApplyPreferences(AppSettings s)
     {
-        foreach (var e in _menu.Items.OfType<MenuItem>())
+        foreach (var e in _modeItems)
             if (e.Tag is string m) e.IsChecked = m == s.Mode;
-        _modeHeading.Header = s.Enabled ? "工作模式" : "工作模式 · 已暂停";
+        _isCompanion = s.Mode == "companion";
+        string modeLabel = s.Mode switch { "auto" => "自动翻译", "clipboard" => "剪贴板", "companion" => "仅陪伴", _ => "小胶囊" };
+        _modeMenu.Header = s.Enabled ? $"模式 · {modeLabel}" : "模式 · 已暂停";
         EdgeHide = s.EdgeHide;
         HideIdleCaption = s.HideIdleCaption;
         if (!EdgeHide) Undock();
@@ -402,7 +400,7 @@ public sealed class PetOrbWindow : Window
             else if (_chain == 1) { _chain = 2; _animation.Play("dragging_protest", 0); _chainDeadline = now + 4032; }
             else { _chain = -1; _animation.ClearOverlay(); }
         }
-        if (_statusDeadline > 0 && now >= _statusDeadline) { _statusDeadline = 0; _animation.SetBase("idle"); _statusText = _companionItem.IsChecked ? "陪伴模式" : "就绪"; }
+        if (_statusDeadline > 0 && now >= _statusDeadline) { _statusDeadline = 0; _animation.SetBase("idle"); _statusText = _isCompanion ? "陪伴模式" : "就绪"; }
         if (_previewing && !_animation.HasOverlay) { _previewing = false; _caption.Text = _statusText; }
         if (_captionDeadline > 0 && now >= _captionDeadline) { _captionDeadline = 0; if (!_previewing) _caption.Text = _statusText; }
         if (_captionDeadline == 0 && !_previewing && _caption.Text != _statusText) _caption.Text = _statusText;
