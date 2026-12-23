@@ -24,11 +24,15 @@ foreach ($process in (Get-Process -Name '轻译' -ErrorAction SilentlyContinue))
     if ($process.Path -eq $programTarget) { Stop-Process -Id $process.Id; if (-not $process.WaitForExit(5000)) { throw '旧版程序未退出，请关闭后重试。' } }
 }
 New-Item -ItemType Directory -Force -Path $targetRoot | Out-Null
-foreach ($name in @('轻译.exe','轻译.exe.config','update-install.ps1','README.md','README.en.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','distribution-manifest.json')) {
-    Copy-Item -LiteralPath (Join-Path $packageRoot $name) -Destination (Join-Path $targetRoot $name) -Force
+foreach ($name in @('轻译.exe','轻译.deps.json','轻译.runtimeconfig.json','update-install.ps1','README.md','README.en.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','distribution-manifest.json')) {
+    $srcFile = Join-Path $packageRoot $name
+    if (Test-Path -LiteralPath $srcFile) { Copy-Item -LiteralPath $srcFile -Destination (Join-Path $targetRoot $name) -Force }
 }
 Get-ChildItem -LiteralPath $packageRoot -Filter '*.dll' -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $targetRoot $_.Name) -Force }
-foreach ($folder in @('Assets','Libraries')) { Copy-Item -LiteralPath (Join-Path $packageRoot $folder) -Destination $targetRoot -Recurse -Force }
+foreach ($folder in @('Assets','runtimes')) {
+    $srcFolder = Join-Path $packageRoot $folder
+    if (Test-Path -LiteralPath $srcFolder) { Copy-Item -LiteralPath $srcFolder -Destination $targetRoot -Recurse -Force }
+}
 
 if (-not $NoShortcuts) {
     $shell = New-Object -ComObject WScript.Shell
@@ -37,7 +41,7 @@ if (-not $NoShortcuts) {
     foreach ($folder in $shortcutFolders) {
         $link = $shell.CreateShortcut((Join-Path $folder '大肥译.lnk'))
         $link.TargetPath = $programTarget; $link.WorkingDirectory = $targetRoot
-        $link.IconLocation = (Join-Path $targetRoot 'Assets\Reading\whale-app.ico') + ',0'
+        $link.IconLocation = $programTarget + ',0'
         $link.Description = '大肥译 · 划词翻译与肥鱼陪伴'; $link.Save()
     }
 }

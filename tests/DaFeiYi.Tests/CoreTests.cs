@@ -1,7 +1,7 @@
 using DaFeiYi.Core;
 using Xunit;
 
-namespace DaFeiYi.Core.Tests;
+namespace DaFeiYi.Tests;
 
 public sealed class CoreTests
 {

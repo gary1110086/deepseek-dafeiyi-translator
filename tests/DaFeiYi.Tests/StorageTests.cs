@@ -4,7 +4,7 @@ using DaFeiYi.Core;
 using DaFeiYi.Storage;
 using Xunit;
 
-namespace DaFeiYi.Core.Tests;
+namespace DaFeiYi.Tests;
 
 public sealed class StorageTests
 {

@@ -18,7 +18,7 @@ try {
             $taskFrames.Add($taskMemory.ToArray())
         } finally { $taskMemory.Dispose(); $taskGraphics.Dispose(); $taskBitmap.Dispose() }
     }
-    $taskStream=[IO.File]::Create((Join-Path $taskRepoRoot 'src\DaFeiYi\app.ico'))
+    $taskStream=[IO.File]::Create((Join-Path $taskRepoRoot 'src\DaFeiYi.Desktop\app.ico'))
     $taskWriter=[IO.BinaryWriter]::new($taskStream)
     try {
         $taskWriter.Write([uint16]0); $taskWriter.Write([uint16]1); $taskWriter.Write([uint16]$taskSizes.Count)
@@ -33,5 +33,4 @@ try {
         }
         foreach($taskFrame in $taskFrames) { $taskWriter.Write($taskFrame) }
     } finally { $taskWriter.Dispose(); $taskStream.Dispose() }
-    Copy-Item -LiteralPath (Join-Path $taskRepoRoot 'src\DaFeiYi\app.ico') -Destination (Join-Path $taskRepoRoot 'Assets\Reading\whale-app.ico') -Force
 } finally { $taskSource.Dispose() }

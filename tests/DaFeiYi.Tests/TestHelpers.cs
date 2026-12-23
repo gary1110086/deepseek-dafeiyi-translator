@@ -3,7 +3,7 @@ using System.Windows;
 using System.Windows.Threading;
 using DaFeiYi.Desktop.Themes;
 
-namespace DaFeiYi.Core.Tests;
+namespace DaFeiYi.Tests;
 
 internal sealed class TempScope : IDisposable
 {

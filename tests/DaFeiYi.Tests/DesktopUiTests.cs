@@ -7,7 +7,7 @@ using DaFeiYi.Desktop.Views;
 using DaFeiYi.Providers;
 using Xunit;
 
-namespace DaFeiYi.Core.Tests;
+namespace DaFeiYi.Tests;
 
 public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
 {

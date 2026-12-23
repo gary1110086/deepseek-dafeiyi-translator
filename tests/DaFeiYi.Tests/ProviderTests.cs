@@ -7,7 +7,7 @@ using DaFeiYi.Platform;
 using DaFeiYi.Providers;
 using Xunit;
 
-namespace DaFeiYi.Core.Tests;
+namespace DaFeiYi.Tests;
 
 public sealed class ProviderTests
 {

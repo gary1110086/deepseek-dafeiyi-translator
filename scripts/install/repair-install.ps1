@@ -39,7 +39,7 @@ try {
     # Use the local reviewed installer, never an executable or script supplied by
     # a potentially damaged package. Its manifest checks precede program writes.
     $taskInstaller=Join-Path $taskReport 'apply-repair.ps1'
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\install\update-install.ps1') -Destination $taskInstaller
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'update-install.ps1') -Destination $taskInstaller
     & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $taskInstaller -PackageDirectory $taskPackage -InstallDirectory $taskTarget -Repair -NoLaunch
     if($LASTEXITCODE -ne 0) { throw 'Repair installation failed. See update-result.json and the program backup.' }
     Invoke-RepairScan $taskTarget 'installed-scan'
@@ -53,7 +53,7 @@ try {
     foreach($taskFolder in $taskFolders) {
         $taskLink=$taskShell.CreateShortcut((Join-Path $taskFolder '大肥译.lnk'))
         $taskLink.TargetPath=$taskProgram; $taskLink.WorkingDirectory=$taskTarget
-        $taskLink.IconLocation=(Join-Path $taskTarget 'Assets\Reading\whale-app.ico')+',0'
+        $taskLink.IconLocation=$taskProgram+',0'
         $taskLink.Description='大肥译 · 划词翻译与肥鱼陪伴'; $taskLink.Save()
     }
     @{status='repaired';signatureVersion=$taskStatus.AntivirusSignatureVersion;userDataVerified=$taskBefore.Count;startWithWindows=[bool]$StartWithWindows;launched=$false} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $taskReport 'repair-result.json') -Encoding UTF8

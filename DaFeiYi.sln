@@ -17,7 +17,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DaFeiYi.Desktop", "src\DaFe
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{B86A4692-F6B9-49AF-AAE4-685FC225D25E}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DaFeiYi.Core.Tests", "tests\DaFeiYi.Core.Tests\DaFeiYi.Core.Tests.csproj", "{DA3EA400-4DCE-4203-8DF2-889FFD2FCFE9}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DaFeiYi.Tests", "tests\DaFeiYi.Tests\DaFeiYi.Tests.csproj", "{DA3EA400-4DCE-4203-8DF2-889FFD2FCFE9}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
