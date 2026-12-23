@@ -22,6 +22,7 @@ public partial class SettingsWindow : Window
 
     private AppSettings _current;
     private readonly Action<AppSettings> _onApply;
+    private readonly WindowsIntegration _sysIntegration;
     private readonly CancellationTokenSource _cts = new();
     private readonly DispatcherTimer _debounce;
     private string _selectedTheme;
@@ -30,12 +31,13 @@ public partial class SettingsWindow : Window
     private ReleaseCheckResult? _lastReleaseResult;
     private bool _busy, _checkingUpdate, _initializing = true, _pendingTextApply;
 
-    public SettingsWindow(AppSettings current, Action<AppSettings> onApply)
+    public SettingsWindow(AppSettings current, Action<AppSettings> onApply, WindowsIntegration? integration = null)
     {
         InitializeComponent();
         _current = current.Clone();
         _current.Normalize();
         _onApply = onApply;
+        _sysIntegration = integration ?? WindowsIntegration.Default;
         _selectedTheme = _current.UiTheme;
         _selectedArtStyle = !_current.PaperWatermark ? "none" : _current.BackgroundTheme;
 
@@ -136,6 +138,11 @@ public partial class SettingsWindow : Window
         ChkEdgeHide.IsChecked = _current.EdgeHide;
         ChkHideCaption.IsChecked = _current.HideIdleCaption;
         ChkAutoCheckUpdates.IsChecked = _current.AutoCheckUpdates;
+
+        var sysState = _sysIntegration.ReadState();
+        ChkAutoStart.IsChecked = sysState.AutoStart;
+        ChkDesktopShortcut.IsChecked = sysState.DesktopShortcut;
+        ChkStartMenuShortcut.IsChecked = sysState.StartMenuShortcut;
     }
 
     private void WireLiveAutoApply()
@@ -418,6 +425,35 @@ public partial class SettingsWindow : Window
     private void OnNavRead(object sender, RoutedEventArgs e) => SelectTab("read");
     private void OnNavConn(object sender, RoutedEventArgs e) => SelectTab("conn");
     private void OnNavTrig(object sender, RoutedEventArgs e) => SelectTab("trig");
+
+    public void SelectTriggerTab() => SelectTab("trig");
+
+    private void OnAutoStartClick(object sender, RoutedEventArgs e) =>
+        ApplySystemToggle(ChkAutoStart, on => _sysIntegration.SetAutoStart(on), "已开启开机自动启动", "已关闭开机自动启动");
+
+    private void OnDesktopShortcutClick(object sender, RoutedEventArgs e) =>
+        ApplySystemToggle(ChkDesktopShortcut, on => _sysIntegration.SetDesktopShortcut(on), "已在桌面创建「大肥译」快捷方式", "已移除桌面快捷方式");
+
+    private void OnStartMenuShortcutClick(object sender, RoutedEventArgs e) =>
+        ApplySystemToggle(ChkStartMenuShortcut, on => _sysIntegration.SetStartMenuShortcut(on), "已添加到开始菜单", "已从开始菜单移除");
+
+    private void ApplySystemToggle(System.Windows.Controls.CheckBox box, Action<bool> action, string onMsg, string offMsg)
+    {
+        if (_initializing) return;
+        bool want = box.IsChecked == true;
+        try
+        {
+            action(want);
+            SetFeedback(want ? onMsg : offMsg, false);
+        }
+        catch (Exception ex)
+        {
+            _initializing = true;
+            box.IsChecked = !want;
+            _initializing = false;
+            SetFeedback(ex.Message, true);
+        }
+    }
     private void OnThemeOcean(object sender, MouseButtonEventArgs e) => PreviewTheme("ocean");
     private void OnThemePaper(object sender, MouseButtonEventArgs e) => PreviewTheme("paper");
     private void OnThemeInk(object sender, MouseButtonEventArgs e) => PreviewTheme("ink");

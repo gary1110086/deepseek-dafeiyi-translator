@@ -4,8 +4,8 @@
 
 ## 1. Install & Connect
 
-1. Download and extract `DaFeiYi-Windows-x64-v3.0.0.zip` from the [latest release](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest).
-2. Run **`安装到桌面.cmd`** for a desktop shortcut (or **`安装并开机启动.cmd`** for sign-in startup). Upgrading over an existing install preserves all DPAPI-encrypted settings, keys, website sessions, history, saved terms, and reading topics.
+1. Download and extract `DaFeiYi-Windows-x64-v3.0.1.zip` from the [latest release](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest).
+2. Double-click **`轻译.exe`** directly — toggle **Launch at Windows startup**, **Desktop shortcut**, and **Start Menu shortcut** anytime inside **Settings → Trigger & Companion**. Upgrading preserves all DPAPI-encrypted settings, keys, website sessions, history, saved terms, and reading topics.
 3. Open **Settings → Connection & Models** (all changes apply and save automatically):
    - **API**: Enter your API key and model, then click **Test Connection**.
    - **DeepSeek Website Account**: Sign in inside the built-in WebView2 window and return to the popup.

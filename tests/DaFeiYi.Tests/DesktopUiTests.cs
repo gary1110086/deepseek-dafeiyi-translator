@@ -1,10 +1,13 @@
+using System.IO;
 using System.Windows;
 using DaFeiYi.Core;
 using DaFeiYi.Desktop.Companion;
 using DaFeiYi.Desktop.Rendering;
 using DaFeiYi.Desktop.Themes;
 using DaFeiYi.Desktop.Views;
+using DaFeiYi.Platform;
 using DaFeiYi.Providers;
+using Microsoft.Win32;
 using Xunit;
 
 namespace DaFeiYi.Tests;
@@ -99,7 +102,12 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
         AppSettings? applied = null;
         int calls = 0;
 
-        var win = WpfTestHost.Offscreen(new SettingsWindow(initial, next => { applied = next; calls++; }));
+        using var scope = new TempScope();
+        string fakeExe = scope.File("轻译.exe");
+        File.WriteAllText(fakeExe, "stub");
+        string regPath = @"Software\DaFeiYi_Test_" + Guid.NewGuid().ToString("N");
+        var sys = new WindowsIntegration(regPath, scope.File("Desktop"), scope.File("StartMenu"), scope.File("LegacyStartup"), () => fakeExe);
+        var win = WpfTestHost.Offscreen(new SettingsWindow(initial, next => { applied = next; calls++; }, sys));
         try
         {
             Assert.Equal(0, calls);
@@ -108,13 +116,64 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
             Assert.Equal("noto-serif", applied!.ReadingFontFamily);
             Assert.True(applied.HealPdfLineBreaks);
 
-            var remote = new ReleaseInfo("3.0.0", "", ReleaseChecker.ReleasesPage, "", "");
-            win.ApplyReleaseResult(ReleaseChecker.Evaluate("3.0.0", remote));
+            var remote = new ReleaseInfo("3.0.1", "", ReleaseChecker.ReleasesPage, "", "");
+            win.ApplyReleaseResult(ReleaseChecker.Evaluate("3.0.1", remote));
             win.ApplyReleaseResult(ReleaseChecker.Evaluate("2.2.0", remote));
-            win.ApplyReleaseResult(new ReleaseCheckResult(ReleaseCheckStatus.Error, "3.0.0", null, "offline", DateTime.Now));
+            win.ApplyReleaseResult(new ReleaseCheckResult(ReleaseCheckStatus.Error, "3.0.1", null, "offline", DateTime.Now));
         }
-        finally { win.Close(); }
+        finally
+        {
+            win.Close();
+            try { Registry.CurrentUser.DeleteSubKeyTree(regPath, false); } catch { }
+        }
     });
+
+    [Fact(DisplayName = "系统集成隔离验证开机自启、桌面快捷方式与开始菜单入口一键开关")]
+    public void WindowsIntegrationTogglesShortcutsAndAutoStart()
+    {
+        using var scope = new TempScope();
+        string fakeExe = scope.File("轻译.exe");
+        File.WriteAllText(fakeExe, "stub");
+        string regPath = @"Software\DaFeiYi_Test_" + Guid.NewGuid().ToString("N");
+        string legacyDir = scope.File("LegacyStartup");
+        Directory.CreateDirectory(legacyDir);
+        File.WriteAllText(Path.Combine(legacyDir, WindowsIntegration.ShortcutFileName), "old");
+
+        var sys = new WindowsIntegration(regPath, scope.File("Desktop"), scope.File("StartMenu"), legacyDir, () => fakeExe);
+        try
+        {
+            // Detects legacy Startup-folder shortcut
+            Assert.True(sys.IsAutoStartEnabled());
+            Assert.False(sys.ReadState().DesktopShortcut);
+
+            // Enabling auto-start migrates cleanly to HKCU Run and removes legacy shortcut
+            sys.SetAutoStart(true);
+            Assert.True(sys.IsAutoStartEnabled());
+            Assert.False(File.Exists(sys.LegacyStartupShortcutPath));
+
+            // Disabling clears HKCU Run cleanly
+            sys.SetAutoStart(false);
+            Assert.False(sys.IsAutoStartEnabled());
+
+            // Desktop & Start Menu shortcuts create real .lnk files and delete cleanly
+            sys.SetDesktopShortcut(true);
+            sys.SetStartMenuShortcut(true);
+            var on = sys.ReadState();
+            Assert.True(on.DesktopShortcut);
+            Assert.True(on.StartMenuShortcut);
+            Assert.True(new FileInfo(sys.DesktopShortcutPath).Length > 100);
+
+            sys.SetDesktopShortcut(false);
+            sys.SetStartMenuShortcut(false);
+            var off = sys.ReadState();
+            Assert.False(off.DesktopShortcut);
+            Assert.False(off.StartMenuShortcut);
+        }
+        finally
+        {
+            try { Registry.CurrentUser.DeleteSubKeyTree(regPath, false); } catch { }
+        }
+    }
 
     [Fact(DisplayName = "划词胶囊与桌面大肥鱼离屏生命周期、拖放校验及精简菜单上限")]
     public void CapsuleAndPetOrbSilentLifecycleAndMenuBudget() => wpf.Run(() =>

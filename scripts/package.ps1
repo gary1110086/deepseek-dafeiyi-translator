@@ -15,7 +15,6 @@ foreach($taskFolder in @('Assets','runtimes')) {
     $srcFolder = Join-Path $taskBuild $taskFolder
     if(Test-Path -LiteralPath $srcFolder) { Copy-Item -LiteralPath $srcFolder -Destination $taskPackage -Recurse }
 }
-foreach($taskFile in @('setup.ps1','安装到桌面.cmd','安装并开机启动.cmd')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('install\'+$taskFile)) -Destination (Join-Path $taskPackage $taskFile) }
 foreach($taskFile in @('README.md','README.en.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md')) { Copy-Item -LiteralPath (Join-Path $taskRepoRoot $taskFile) -Destination (Join-Path $taskPackage $taskFile) }
 $taskDocumentation=Join-Path $taskPackage 'Assets/Documentation'
 New-Item -ItemType Directory -Force -Path $taskDocumentation | Out-Null

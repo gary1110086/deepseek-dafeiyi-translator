@@ -4,7 +4,7 @@
 
 **专为论文精读与双语协作打造的 Windows 原生 .NET 8 悬浮翻译、润色与桌面肥鱼插件**
 
-[![Release](https://img.shields.io/badge/Version-v3.0.0-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
+[![Release](https://img.shields.io/badge/Version-v3.0.1-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square)](#开始使用)
 [![Runtime](https://img.shields.io/badge/.NET-8.0%20WPF-512BD4?style=flat-square)](#从源码构建与测试)
 [![License](https://img.shields.io/badge/License-MIT-1C8A68?style=flat-square)](LICENSE)
@@ -89,8 +89,8 @@
 
 ## 🚀 开始使用
 
-1. 前往 [Releases](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest) 下载 `DaFeiYi-Windows-x64-v3.0.0.zip` 并完整解压。
-2. 双击 **`安装到桌面.cmd`**（需要开机自启则运行 **`安装并开机启动.cmd`**），也可直接运行 **`轻译.exe`**。
+1. 前往 [Releases](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest) 下载 `DaFeiYi-Windows-x64-v3.0.1.zip` 并完整解压。
+2. 直接双击 **`轻译.exe`** 启动——**开机自启、桌面快捷方式、开始菜单入口**全部内置在 **「设置 → 触发与陪伴」** 中一键开关，告别繁琐脚本。
 3. 打开 **设置 → 连接与模型**，填写自己的 API Key 或使用应用内 DeepSeek 官网登录；想先零配置体验可点击左下角 **「体验划词示例」**。
 
 > **运行环境**：Windows 10 / 11 x64，[.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)（官网模式需 Edge WebView2 Runtime，Win11 通常已预装）。无 Electron / Python / Node.js 依赖。
@@ -133,11 +133,11 @@ DaFeiYi.Core  ←  DaFeiYi.Storage  ←  DaFeiYi.Providers  ←  DaFeiYi.Platfor
 # 编译 Release 版本
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1
 
-# 运行全部 32 项自动化测试（静默离屏，零桌面闪屏，无需 API Key）
+# 运行全部自动化测试（静默离屏，零桌面闪屏，无需 API Key）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test.ps1
 
 # 生成带 SHA-256 清单的发布包
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 -OutputDirectory .\outputs\release-v3.0.0 -Test
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 -OutputDirectory .\outputs\release-v3.0.1 -Test
 ```
 
 ---
