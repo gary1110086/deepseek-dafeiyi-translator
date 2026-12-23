@@ -10,7 +10,7 @@ elseif (Get-Command dotnet -ErrorAction SilentlyContinue) { $taskDotnet = (Get-C
 if (-not $taskDotnet) { throw '未找到 .NET 8 SDK，请安装 .NET 8.0 SDK 后再构建。' }
 
 if ($Test) {
-    & $taskDotnet test (Join-Path $taskRepoRoot 'DaFeiYi.sln') -c Release --no-restore
+    & $taskDotnet test (Join-Path $taskRepoRoot 'DaFeiYi.sln') -c Release --no-restore --nologo --verbosity minimal --logger "console;verbosity=normal"
     if ($LASTEXITCODE -ne 0) { throw 'xUnit 测试失败' }
 }
 

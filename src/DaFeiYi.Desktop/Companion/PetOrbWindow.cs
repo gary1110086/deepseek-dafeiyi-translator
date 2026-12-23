@@ -157,6 +157,7 @@ public sealed class PetOrbWindow : Window
     public bool EdgeHide { get; private set; }
     public bool HideIdleCaption { get; private set; }
     public int PetSize { get; private set; }
+    public int TopLevelMenuCount => _menu.Items.OfType<MenuItem>().Count();
     public bool ReducedMotion => _animation.ReducedMotion;
     public bool Interacting => _pressed || _menu.IsOpen;
     public WpfPoint SavedPosition
@@ -425,7 +426,12 @@ public sealed class PetOrbWindow : Window
         _shownClip = _animation.ActiveClip;
     }
 
-    public void OpenMenu() { InteractionStarted?.Invoke(); _menu.IsOpen = true; }
+    public void OpenMenu()
+    {
+        InteractionStarted?.Invoke();
+        _menu.Opacity = Opacity <= 0.01 ? 0 : 1;
+        _menu.IsOpen = true;
+    }
 
     public void CloseMenu()
     {

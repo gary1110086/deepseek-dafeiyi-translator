@@ -3,22 +3,22 @@ using Xunit;
 
 namespace DaFeiYi.Core.Tests;
 
-public sealed class CoreEngineTests
+public sealed class CoreTests
 {
-    [Fact]
-    public void BilingualAutoSwitchesDirectionBetweenChineseAndEnglish()
+    [Theory(DisplayName = "中英智能互译按原文语种自动切换方向")]
+    [InlineData("今天天气很好，我们去散步吧。", "en", "中 → 英", true)]
+    [InlineData("Spin-orbit torque enables deterministic switching.", "zh-CN", "英 → 中", false)]
+    public void BilingualAutoDirection(string source, string expectedTarget, string expectedMeta, bool expectsEnglishDirective)
     {
         var s = new AppSettings { TargetLanguage = "auto" };
-        Assert.Equal("en", LanguageEngine.EffectiveTarget(s, "今天天气很好，我们去散步吧。", TranslateMode.Translate));
-        Assert.Equal("zh-CN", LanguageEngine.EffectiveTarget(s, "Spin-orbit torque enables deterministic switching.", TranslateMode.Translate));
-        Assert.Contains("Output language: English", LanguageEngine.OutputDirective(s, "这段中文需要翻成英文", TranslateMode.Translate));
-        Assert.Equal("", LanguageEngine.OutputDirective(s, "Hello world", TranslateMode.Translate));
-        Assert.Equal("中 → 英", LanguageEngine.DirectionMeta(s, "中文段落", TranslateMode.Translate));
-        Assert.Equal("英 → 中", LanguageEngine.DirectionMeta(s, "English text", TranslateMode.Translate));
+        Assert.Equal(expectedTarget, LanguageEngine.EffectiveTarget(s, source, TranslateMode.Translate));
+        Assert.Equal(expectedMeta, LanguageEngine.DirectionMeta(s, source, TranslateMode.Translate));
+        string directive = LanguageEngine.OutputDirective(s, source, TranslateMode.Translate);
+        Assert.Equal(expectsEnglishDirective, directive.Contains("Output language: English"));
     }
 
-    [Fact]
-    public void PolishModePreservesOriginalLanguageAndAppliesStyle()
+    [Fact(DisplayName = "润色模式严格保持原语言并注入风格指令")]
+    public void PolishPreservesOriginalLanguage()
     {
         var s = new AppSettings { TargetLanguage = "en", PolishStyle = "academic" };
         Assert.Equal("source", LanguageEngine.EffectiveTarget(s, "这是一段草稿", TranslateMode.Polish));
@@ -29,8 +29,35 @@ public sealed class CoreEngineTests
         Assert.Contains("原语言 · 学术", LanguageEngine.DirectionMeta(s, "草稿", TranslateMode.Polish));
     }
 
-    [Fact]
-    public void HotkeyPlannerFallsBackSilentlyWhenOccupied()
+    [Theory(DisplayName = "字体预设与自定义系统字体解析与回退")]
+    [InlineData("noto-serif", "Noto Serif SC", "思源宋体", true)]
+    [InlineData("kaiti", "KaiTi", "温润楷体", true)]
+    [InlineData("mono", "Cascadia Code", "技术等宽", false)]
+    [InlineData("Cambria", "Cambria,", "Cambria", true)]
+    public void FontPresetsResolveAndFallback(string id, string expectedInStack, string expectedLabel, bool expectedSerif)
+    {
+        string stack = FontPresets.ResolveStack(id);
+        Assert.Contains(expectedInStack, stack);
+        Assert.Contains("Microsoft YaHei UI", stack);
+        Assert.Equal(expectedLabel, FontPresets.DisplayName(id));
+        Assert.Equal(expectedSerif, FontPresets.IsSerifPreset(id));
+    }
+
+    [Fact(DisplayName = "配置归一化约束字号、透明度与主题边界")]
+    public void SettingsNormalizationClampsBounds()
+    {
+        var s = new AppSettings { UiTheme = "ocean", ReadingFontFamily = "kaiti", ReadingFontSize = 28, WatermarkOpacity = 90, BackgroundTheme = "portrait" };
+        s.Normalize();
+        Assert.Equal("ocean", s.UiTheme);
+        Assert.Equal("kaiti", s.ReadingFontFamily);
+        Assert.True(s.SerifReading);
+        Assert.Equal(24, s.ReadingFontSize);
+        Assert.Equal(35, s.WatermarkOpacity);
+        Assert.Equal("portrait", s.BackgroundTheme);
+    }
+
+    [Fact(DisplayName = "快捷键被占用时自动静默顺延至可用按键")]
+    public void HotkeyPlannerAutoFallback()
     {
         var plan = HotkeyPlanner.Register((_, vk) => vk is not (0x44 or 0x54), "D", "V", "S");
         Assert.True(plan.Ready);
@@ -41,8 +68,8 @@ public sealed class CoreEngineTests
         Assert.Contains("Ctrl+Alt+Q", plan.Notice);
     }
 
-    [Fact]
-    public void TermMatcherChoosesLongestPhraseAndRespectsWordBoundaries()
+    [Fact(DisplayName = "术语匹配优先最长词组并尊重英文词边界")]
+    public void TermMatcherLongestPhraseAndBoundaries()
     {
         var matcher = new TermMatcher([
             new TermEntry { Id = "1", Term = "torque", Explanation = "力矩" },
@@ -54,8 +81,8 @@ public sealed class CoreEngineTests
         Assert.Equal("2", matches[0].Entry.Id);
     }
 
-    [Fact]
-    public void SpeechTextStripsMarkdownMathAndUrls()
+    [Fact(DisplayName = "朗读文本清洗去除公式、链接与 Markdown 标记")]
+    public void SpeechTextSanitization()
     {
         string cleaned = SpeechText.Prepare("## Heading\nSee **lattice** $E=mc^2$ at https://example.com/a", true);
         Assert.Contains("Heading", cleaned);
@@ -66,8 +93,8 @@ public sealed class CoreEngineTests
         Assert.False(SpeechText.HasChinese("lattice"));
     }
 
-    [Fact]
-    public void PoliciesAndEndpointSecurityEnforceBounds()
+    [Fact(DisplayName = "接口地址校验、选区长度限制与边缘探头动画策略")]
+    public void SecurityAndInteractionPolicies()
     {
         Assert.Throws<ArgumentException>(() => PromptEngine.ValidateEndpoint("http://example.com/v1"));
         Assert.Equal("http://127.0.0.1:8080/v1/chat/completions", PromptEngine.ValidateEndpoint("http://127.0.0.1:8080/v1").AbsoluteUri);
@@ -88,8 +115,8 @@ public sealed class CoreEngineTests
         Assert.Equal(0, edge.Progress);
     }
 
-    [Fact]
-    public void OcrDocumentSelectsLinearAndRectangleRegions()
+    [Fact(DisplayName = "OCR 划词与框选矩形区域文本提取")]
+    public void OcrLinearAndRectSelection()
     {
         var doc = new OcrDocument
         {
@@ -103,28 +130,5 @@ public sealed class CoreEngineTests
         };
         Assert.Equal("Spin orbit torque", doc.Select(10, 15, 120, 15, false));
         Assert.Equal("Spin\nSwitching", doc.Select(0, 0, 52, 75, true));
-    }
-
-    [Fact]
-    public void FontPresetsResolveCuratedAndCustomSystemFontsCleanly()
-    {
-        Assert.Contains("Noto Serif SC", FontPresets.ResolveStack("noto-serif"));
-        Assert.Contains("KaiTi", FontPresets.ResolveStack("kaiti"));
-        Assert.Contains("Cascadia Code", FontPresets.ResolveStack("mono"));
-        Assert.Equal("思源宋体", FontPresets.DisplayName("noto-serif"));
-
-        string customStack = FontPresets.ResolveStack("Cambria");
-        Assert.StartsWith("Cambria,", customStack);
-        Assert.Contains("Microsoft YaHei UI", customStack);
-        Assert.Equal("Cambria", FontPresets.DisplayName("Cambria"));
-
-        var s = new AppSettings { UiTheme = "ocean", ReadingFontFamily = "kaiti", ReadingFontSize = 28, WatermarkOpacity = 90, BackgroundTheme = "portrait" };
-        s.Normalize();
-        Assert.Equal("ocean", s.UiTheme);
-        Assert.Equal("kaiti", s.ReadingFontFamily);
-        Assert.True(s.SerifReading);
-        Assert.Equal(24, s.ReadingFontSize);
-        Assert.Equal(35, s.WatermarkOpacity);
-        Assert.Equal("portrait", s.BackgroundTheme);
     }
 }
