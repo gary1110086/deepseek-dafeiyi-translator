@@ -436,25 +436,25 @@ public sealed class AppOrchestrator : IDisposable
     private void OpenSettings()
     {
         if (_settingsWin is not null) { _settingsWin.Activate(); return; }
-        Dismiss();
-        var opened = _settings.Clone();
         _settingsWin = new SettingsWindow(_settings, next =>
         {
             next.OrbX = _settings.OrbX; next.OrbY = _settings.OrbY;
-            if (next.ReadingFontSize == opened.ReadingFontSize) next.ReadingFontSize = _settings.ReadingFontSize;
-            if (Math.Abs(next.ReadingLineSpacing - opened.ReadingLineSpacing) < 0.01) next.ReadingLineSpacing = _settings.ReadingLineSpacing;
-            if (next.ReadingFontFamily == opened.ReadingFontFamily) next.ReadingFontFamily = _settings.ReadingFontFamily;
-            if (next.WatermarkOpacity == opened.WatermarkOpacity) next.WatermarkOpacity = _settings.WatermarkOpacity;
-            if (next.SpeechVoice == opened.SpeechVoice) next.SpeechVoice = _settings.SpeechVoice;
-            if (next.SpeechRate == opened.SpeechRate) next.SpeechRate = _settings.SpeechRate;
+            next.SpeechVoice = _settings.SpeechVoice; next.SpeechRate = _settings.SpeechRate;
             bool keysChanged = next.SelectionKey != _settings.SelectionKey || next.ClipboardKey != _settings.ClipboardKey || next.OcrKey != _settings.OcrKey;
+            bool modeChanged = next.Mode != _settings.Mode;
             SettingsStore.Save(next, _settingsPath);
             _settings = next;
             if (WpfApplication.Current is not null) ThemeManager.Apply(WpfApplication.Current, _settings.UiTheme);
             ApplyUiState();
-            _clipboardWatch.Reset(Win32Native.GetClipboardSequenceNumber());
-            Dismiss(); UpdateResident(); UpdateTray();
-            if (keysChanged) RegisterHotkeys(true);
+            if (modeChanged) _clipboardWatch.Reset(Win32Native.GetClipboardSequenceNumber());
+            UpdateResident();
+            UpdateTray();
+            if (keysChanged)
+            {
+                RegisterHotkeys(false);
+                if (_hotkeys is not null)
+                    _settingsWin?.ShowHotkeyStatus(_hotkeys.Notice.Length > 0 ? _hotkeys.Notice : $"● 当前生效：{_hotkeys.SelectionLabel}（取词） / {_hotkeys.ClipboardLabel}（剪贴板） / {_hotkeys.OcrLabel}（识字）");
+            }
             _termBook?.UpdateSettings(_settings);
         });
         _settingsWin.WebLoginRequested += OpenWebsite;

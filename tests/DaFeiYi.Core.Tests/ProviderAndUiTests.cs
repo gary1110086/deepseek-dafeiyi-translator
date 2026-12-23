@@ -114,7 +114,15 @@ public sealed class ProviderAndUiTests
                 reader.SetVisualState("success");
                 Assert.Equal("spin-orbit torque", reader.SourceText);
 
-                var settingsWin = new SettingsWindow(s, _ => { });
+                AppSettings? liveApplied = null;
+                int applyCount = 0;
+                var settingsWin = new SettingsWindow(s, updated => { liveApplied = updated; applyCount++; });
+                Assert.Equal(0, applyCount); // no spurious save on construction
+                Assert.True(settingsWin.ApplyNow());
+                Assert.Equal(1, applyCount);
+                Assert.NotNull(liveApplied);
+                Assert.Equal(s.ReadingFontFamily, liveApplied!.ReadingFontFamily);
+
                 var pet = new PetOrbWindow();
                 pet.Show();
                 pet.OpenMenu();

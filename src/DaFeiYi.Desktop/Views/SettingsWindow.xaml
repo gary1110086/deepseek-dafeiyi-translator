@@ -61,7 +61,7 @@
                     <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom">
                         <Border Height="1" Background="{DynamicResource Border.Hairline}" Margin="0,0,0,10" />
                         <Button Content="体验划词示例" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" FontSize="11" Padding="10,6" Click="OnOpenDemo" />
-                        <Button x:Name="BtnUpdateCheck" Content="检查更新 · v2.1.0" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" FontSize="11" Padding="10,6" Click="OnCheckUpdate" />
+                        <Button x:Name="BtnUpdateCheck" Content="检查更新 · v2.1.1" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" FontSize="11" Padding="10,6" Click="OnCheckUpdate" />
                         <TextBlock x:Name="UpdateNote" Visibility="Collapsed" FontSize="10" Foreground="{DynamicResource Text.Secondary}" TextWrapping="Wrap" Margin="10,4,4,0" />
                     </StackPanel>
                 </DockPanel>
@@ -371,11 +371,14 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- Footer -->
+                <!-- Footer: Live Auto-Apply Status Strip (No Manual Save Needed) -->
                 <Border Grid.Row="2" Padding="20,10,16,12" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="0,1,0,0">
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="保存并应用" Style="{StaticResource PrimaryButton}" Padding="18,7" Click="OnSave" />
-                        <TextBlock x:Name="TxtFeedback" Text="配置保存在本机 · API Key 已加密" FontSize="11" Foreground="{DynamicResource Text.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+                        <TextBlock DockPanel.Dock="Right" Text="本机加密存储 · 即改即生效" FontSize="10.5" Foreground="{DynamicResource Text.Muted}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="SaveStateDot" Width="7" Height="7" Fill="{DynamicResource Status.Success}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                            <TextBlock x:Name="TxtFeedback" Text="所有修改实时生效并已自动保存" FontSize="11.5" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </StackPanel>
                     </DockPanel>
                 </Border>
             </Grid>
