@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -14,7 +15,48 @@ public sealed class SearchToolkit
     private const string ApiUa = "DaFeiYi/3.1 (https://github.com/gary1110086/deepseek-dafeiyi-translator)";
     private const int MaxPageBytes = 256 * 1024;
 
+    private static readonly HttpClient SharedHttp = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10)
+    }) { Timeout = Timeout.InfiniteTimeSpan };
+
+    private static readonly HttpClient SharedPinnedPublicHttp = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        ConnectCallback = async (ctx, ct) =>
+        {
+            var addrs = await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, ct).ConfigureAwait(false);
+            if (addrs.Length == 0 || addrs.Any(UrlSafetyPolicy.IsPrivateOrLoopback))
+                throw new ArgumentException("目标域名解析到内网或本机地址，已拦截连接。");
+            Exception? lastErr = null;
+            foreach (var ip in addrs)
+            {
+                var sock = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    await sock.ConnectAsync(ip, ctx.DnsEndPoint.Port, ct).ConfigureAwait(false);
+                    return new NetworkStream(sock, ownsSocket: true);
+                }
+                catch (Exception ex) { sock.Dispose(); lastErr = ex; }
+            }
+            throw lastErr ?? new HttpRequestException("无法连接到目标公网服务器。");
+        }
+    }) { Timeout = Timeout.InfiniteTimeSpan };
+
+    private static readonly HttpClient SharedLoopbackHttp = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        UseProxy = false,
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10)
+    }) { Timeout = Timeout.InfiniteTimeSpan };
+
     private readonly HttpClient _http;
+    private readonly HttpClient _publicFetchHttp;
     private readonly HttpClient _loopbackHttp;
     private readonly Func<string, CancellationToken, Task<IPAddress[]>> _dnsResolver;
 
@@ -23,24 +65,14 @@ public sealed class SearchToolkit
         if (handler is not null)
         {
             _http = new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
+            _publicFetchHttp = _http;
             _loopbackHttp = _http;
         }
         else
         {
-            _http = new HttpClient(new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false,
-                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
-                PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-            }) { Timeout = Timeout.InfiniteTimeSpan };
-
-            _loopbackHttp = new HttpClient(new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false,
-                UseProxy = false,
-                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
-                PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-            }) { Timeout = Timeout.InfiniteTimeSpan };
+            _http = SharedHttp;
+            _publicFetchHttp = SharedPinnedPublicHttp;
+            _loopbackHttp = SharedLoopbackHttp;
         }
 
         _dnsResolver = dnsResolver ?? ((host, ct) => Dns.GetHostAddressesAsync(host, ct));
@@ -124,10 +156,11 @@ public sealed class SearchToolkit
             throw new ArgumentException("仅允许读取公开 HTTPS 网页，已拒绝非安全或本机地址。");
 
         IPAddress[] addresses;
-        if (IPAddress.TryParse(uri.IdnHost, out var literalIp))
+        string bareHost = uri.IdnHost.Trim('[', ']');
+        if (IPAddress.TryParse(bareHost, out var literalIp))
             addresses = [literalIp];
         else
-            addresses = await _dnsResolver(uri.IdnHost, ct).ConfigureAwait(false);
+            addresses = await _dnsResolver(bareHost, ct).ConfigureAwait(false);
 
         if (addresses.Length == 0 || addresses.Any(UrlSafetyPolicy.IsPrivateOrLoopback))
             throw new ArgumentException("目标域名解析到内网或本机地址，已拦截该网页读取请求。");
@@ -138,7 +171,7 @@ public sealed class SearchToolkit
         req.Headers.UserAgent.ParseAdd(BrowserUa);
         req.Headers.Accept.ParseAdd("text/html, text/plain, application/xhtml+xml;q=0.9, */*;q=0.5");
 
-        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+        using var resp = await _publicFetchHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
         if ((int)resp.StatusCode is >= 300 and < 400)
             throw new InvalidOperationException("目标网页发生跨地址重定向，已跳过直接读取。");
         if (!resp.IsSuccessStatusCode)
@@ -214,8 +247,10 @@ public sealed class SearchToolkit
     {
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out Uri? baseUri)
             || (baseUri.Scheme != "https" && !(baseUri.Scheme == "http" && baseUri.IsLoopback))
-            || baseUri.UserInfo.Length > 0)
+            || baseUri.UserInfo.Length > 0 || baseUri.Host.Contains('%') || baseUri.IdnHost.Contains('%'))
             throw new ArgumentException("SearXNG 地址须为 HTTPS 或本机 localhost HTTP。");
+        if (IPAddress.TryParse(baseUri.IdnHost.Trim('[', ']'), out var sxIp) && UrlSafetyPolicy.IsLinkLocalOrMetadata(sxIp))
+            throw new ArgumentException("SearXNG 地址不能指向链路本地或云元数据网段。");
 
         string endpoint = baseUri.AbsoluteUri.TrimEnd('/') + "/search?format=json&q=" + Uri.EscapeDataString(query);
         var uri = new Uri(endpoint);

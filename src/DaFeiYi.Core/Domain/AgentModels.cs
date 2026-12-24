@@ -255,7 +255,9 @@ public static class UrlSafetyPolicy
         if (!Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var parsed)) return false;
         if (!string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
         if (parsed.UserInfo.Length > 0) return false;
-        string host = parsed.IdnHost.Trim().TrimEnd('.').ToLowerInvariant();
+        // Reject RFC 6874 IPv6 zone/scope IDs (% / %25) before host parsing
+        if (parsed.Host.Contains('%') || parsed.IdnHost.Contains('%')) return false;
+        string host = parsed.IdnHost.Trim().Trim('[', ']').TrimEnd('.').ToLowerInvariant();
         if (host.Length == 0) return false;
         if (host is "localhost" || host.EndsWith(".localhost", StringComparison.Ordinal)
             || host.EndsWith(".local", StringComparison.Ordinal)
@@ -265,6 +267,25 @@ public static class UrlSafetyPolicy
             return false;
 
         uri = parsed;
+        return true;
+    }
+
+    public static bool IsLinkLocalOrMetadata(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (ip.AddressFamily == AddressFamily.InterNetwork)
+        {
+            byte[] b = ip.GetAddressBytes();
+            if (b[0] == 0) return true;                          // 0.0.0.0/8 unspecified
+            if (b[0] == 169 && b[1] == 254) return true;         // 169.254.0.0/16 cloud metadata / link-local
+            if (b[0] >= 224) return true;                        // multicast / reserved
+            return false;
+        }
+        if (ip.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            return ip.Equals(IPAddress.IPv6Any) || ip.Equals(IPAddress.IPv6None)
+                || ip.IsIPv6LinkLocal || ip.IsIPv6Multicast || ip.IsIPv6Teredo;
+        }
         return true;
     }
 

@@ -130,8 +130,13 @@ public static class PromptEngine
     {
         if (!Uri.TryCreate((input ?? "").Trim(), UriKind.Absolute, out Uri? uri)
             || (uri.Scheme != "https" && !(uri.Scheme == "http" && uri.IsLoopback))
-            || uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
-            throw new ArgumentException("接口地址须使用 HTTPS（本机 localhost 允许 HTTP），且不含账号、查询或片段。");
+            || uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0
+            || uri.Host.Contains('%') || uri.IdnHost.Contains('%'))
+            throw new ArgumentException("接口地址须使用 HTTPS（本机 localhost 允许 HTTP），且不含账号、查询、片段或区域标识。");
+
+        string bareHost = uri.IdnHost.Trim('[', ']');
+        if (System.Net.IPAddress.TryParse(bareHost, out var ip) && UrlSafetyPolicy.IsLinkLocalOrMetadata(ip))
+            throw new ArgumentException("接口地址不能指向链路本地、元数据或保留网段地址。");
 
         string url = uri.AbsoluteUri.TrimEnd('/');
         if (!url.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))

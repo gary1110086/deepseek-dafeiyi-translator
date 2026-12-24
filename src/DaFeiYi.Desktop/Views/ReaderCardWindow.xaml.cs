@@ -62,6 +62,7 @@ public partial class ReaderCardWindow : Window
     private ImageBrush? _headerWhaleBrush;
     private Ellipse? _headerWhaleFallback;
     private Ellipse? _statusDot;
+    private readonly Action _onThemeChanged;
 
     public bool Pinned => _pinned;
     public string CurrentMode => _currentMode;
@@ -120,7 +121,7 @@ public partial class ReaderCardWindow : Window
         PreviewDrop += OnPreviewDrop;
         CommandManager.AddPreviewExecutedHandler(FollowInput, OnFollowPasteExecuted);
 
-        ThemeManager.ThemeChanged += () => Dispatcher.BeginInvoke(() =>
+        _onThemeChanged = () => Dispatcher.BeginInvoke(() =>
         {
             UpdateModeVisuals();
             UpdatePinVisual();
@@ -133,6 +134,8 @@ public partial class ReaderCardWindow : Window
             RenderSource();
             RenderAnswer(AnswerBox.VerticalOffset);
         });
+        ThemeManager.ThemeChanged += _onThemeChanged;
+        Closed += (_, _) => ThemeManager.ThemeChanged -= _onThemeChanged;
 
         WindowResizeHelper.Attach(this, () => _customSize = true, CardHost);
         UpdateModeVisuals();

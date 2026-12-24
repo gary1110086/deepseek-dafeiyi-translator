@@ -474,5 +474,136 @@ public sealed class ProviderTests
         var only = Assert.Single(stream.Sources);
         Assert.Equal("https://arxiv.org/abs/2501.12948", only.Url);
         Assert.Equal("DeepSeek Paper", only.Title);
+
+        // Important #6: missing search button returns explicit status and non-string JSON fields don't throw
+        Assert.Contains("search-missing", onScript);
+        var weird = new WebAnswerStream();
+        weird.Feed("data: {\"v\":{\"response\":{\"fragments\":[{\"type\":\"SEARCH\",\"results\":[{\"title\":12345,\"url\":\"https://example.org/a\"},{\"title\":\"Valid\",\"url\":\"https://example.org/b\",\"snippet\":null}]},{\"type\":\"RESPONSE\",\"content\":\"OK\"}],\"status\":\"FINISHED\"}}}\n\n");
+        Assert.Single(weird.Sources);
+        Assert.Equal("Valid", weird.Sources[0].Title);
+    }
+
+    [Fact(DisplayName = "CLI Agent 防批处理注入、大文本无死锁、提前中断清理进程树且超时抛 TimeoutException")]
+    public async Task CliAgentGuardsBatchInjectionDeadlockAndOrphanKill()
+    {
+        var dispatcher = new ExternalAgentDispatcher();
+
+        // Critical #1: .cmd target must reject untrusted {{prompt}} argument injection when UseStdin=false
+        using var scope = new TempScope();
+        string fakeCmd = scope.File("agent.cmd");
+        File.WriteAllText(fakeCmd, "@echo off\r\necho SHOULD_NOT_RUN\r\n");
+        var batchAgent = new AgentProfile
+        {
+            Id = "batch-unsafe",
+            Name = "Unsafe Batch",
+            Kind = AgentKind.Cli,
+            Command = fakeCmd,
+            Arguments = "--prompt {{prompt}}",
+            UseStdin = false
+        };
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+        {
+            await foreach (var _ in dispatcher.StreamAsync(new AiRequest(new AppSettings(), "hi & calc", TranslateMode.Explain), batchAgent, CancellationToken.None)) { }
+        });
+
+        // Critical #1b: DetectInstalledCliAgents defaults agy to UseStdin=true (no prompt in cmd args)
+        File.WriteAllText(scope.File("agy.cmd"), "@echo off");
+        var detected = ExternalAgentDispatcher.DetectInstalledCliAgents(scope.Dir);
+        var agy = Assert.Single(detected, a => a.Command == "agy");
+        Assert.True(agy.UseStdin);
+        Assert.DoesNotContain("{{prompt}}", agy.Arguments);
+
+        // Critical #2: >80KB stdin + immediate stdout output must NOT deadlock
+        string bigPrompt = new string('A', 90_000);
+        var bigAgent = new AgentProfile
+        {
+            Id = "big-stdin",
+            Name = "Big Stdin",
+            Kind = AgentKind.Cli,
+            Command = "powershell.exe",
+            Arguments = "-NoProfile -Command \"Write-Output 'BANNER'; [Console]::Out.Flush(); $s=[Console]::In.ReadToEnd(); Write-Output ('LEN:' + $s.Length)\"",
+            UseStdin = true,
+            TimeoutSeconds = 20
+        };
+        var outSb = new StringBuilder();
+        await foreach (var c in dispatcher.StreamAsync(new AiRequest(new AppSettings(), bigPrompt, TranslateMode.Explain), bigAgent, CancellationToken.None))
+            if (c.Kind == StreamKind.Content) outSb.Append(c.Delta);
+        Assert.Contains("BANNER", outSb.ToString());
+        Assert.Contains("LEN:90000", outSb.ToString());
+
+        // Important #3: early break out of await foreach kills child process cleanly (no orphan)
+        string pidFile = scope.File("child.pid");
+        var sleeper = new AgentProfile
+        {
+            Id = "early-break",
+            Name = "Early Break",
+            Kind = AgentKind.Cli,
+            Command = "powershell.exe",
+            Arguments = $"-NoProfile -Command \"Set-Content -Path '{pidFile}' -Value $PID; Write-Output 'READY_LINE'; [Console]::Out.Flush(); Start-Sleep -Seconds 30\"",
+            UseStdin = false,
+            TimeoutSeconds = 30
+        };
+        await foreach (var c in dispatcher.StreamAsync(new AiRequest(new AppSettings(), "hi", TranslateMode.Explain), sleeper, CancellationToken.None))
+        {
+            if (c.Kind == StreamKind.Content && c.Delta.Contains("READY_LINE")) break;
+        }
+        await Task.Delay(350);
+        int childPid = int.Parse(File.ReadAllText(pidFile).Trim());
+        bool alive = false;
+        try { using var p = System.Diagnostics.Process.GetProcessById(childPid); alive = !p.HasExited; } catch { alive = false; }
+        Assert.False(alive, $"提前跳出流式迭代后子进程 {childPid} 应被立即终止。");
+    }
+
+    [Fact(DisplayName = "联网解流中断未收 DONE 应报错，且 RAG 降级保留追问历史")]
+    public async Task ExplainAgentRunnerRejectsTruncatedStreamAndPreservesRagHistory()
+    {
+        // Truncated SSE without [DONE] must fail with InvalidDataException
+        using var l1 = new TcpListener(IPAddress.Loopback, 0);
+        l1.Start();
+        int p1 = ((IPEndPoint)l1.LocalEndpoint).Port;
+        var s1Task = Task.Run(async () =>
+        {
+            using var c = await l1.AcceptTcpClientAsync();
+            using var st = c.GetStream();
+            _ = await ReadHttpRequestAsync(st);
+            await st.WriteAsync(Encoding.UTF8.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"半截回答\"}}]}\n\n"));
+        });
+        var runner = new ExplainAgentRunner(new SearchToolkit(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound))));
+        var cfg1 = new AppSettings { ApiKey = "k", BaseUrl = $"http://127.0.0.1:{p1}/v1", Model = "deepseek-flash" };
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            await foreach (var _ in runner.StreamAsync(new AiRequest(cfg1, "topic", TranslateMode.Explain), null, CancellationToken.None)) { }
+        });
+        await s1Task;
+
+        // RAG fallback preserves History & supports application/json response
+        using var l2 = new TcpListener(IPAddress.Loopback, 0);
+        l2.Start();
+        int p2 = ((IPEndPoint)l2.LocalEndpoint).Port;
+        string ragPayload = "";
+        var s2Task = Task.Run(async () =>
+        {
+            using (var c1 = await l2.AcceptTcpClientAsync())
+            using (var st1 = c1.GetStream())
+            {
+                _ = await ReadHttpRequestAsync(st1);
+                await st1.WriteAsync(Encoding.UTF8.GetBytes("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n{}"));
+            }
+            using (var c2 = await l2.AcceptTcpClientAsync())
+            using (var st2 = c2.GetStream())
+            {
+                ragPayload = await ReadHttpRequestAsync(st2);
+                string body = """{"choices":[{"message":{"content":"JSON 降级成功"}}]}""";
+                await st2.WriteAsync(Encoding.UTF8.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}"));
+            }
+        });
+        var cfg2 = new AppSettings { ApiKey = "k", BaseUrl = $"http://127.0.0.1:{p2}/v1", Model = "no-tools", SearchIncludeAcademic = false };
+        var hist = new List<Dictionary<string, string>> { new() { ["role"] = "user", ["content"] = "PREV_HISTORY_MARKER" } };
+        var out2 = new StringBuilder();
+        await foreach (var ch in runner.StreamAsync(new AiRequest(cfg2, "follow up", TranslateMode.Explain, hist), null, CancellationToken.None))
+            if (ch.Kind == StreamKind.Content) out2.Append(ch.Delta);
+        await s2Task;
+        Assert.Contains("PREV_HISTORY_MARKER", ragPayload);
+        Assert.Equal("JSON 降级成功", out2.ToString());
     }
 }

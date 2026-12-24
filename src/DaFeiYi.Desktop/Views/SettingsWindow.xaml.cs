@@ -23,6 +23,9 @@ public partial class SettingsWindow : Window
     private AppSettings _current;
     private readonly Action<AppSettings> _onApply;
     private readonly WindowsIntegration _sysIntegration;
+    private readonly SearchToolkit _searchToolkit = new();
+    private readonly ExternalAgentDispatcher _agentDispatcher;
+    private readonly Action _onExternalThemeChanged;
     private readonly CancellationTokenSource _cts = new();
     private readonly DispatcherTimer _debounce;
     private string _selectedTheme;
@@ -43,6 +46,7 @@ public partial class SettingsWindow : Window
         _current.Normalize();
         _onApply = onApply;
         _sysIntegration = integration ?? WindowsIntegration.Default;
+        _agentDispatcher = new ExternalAgentDispatcher(new ExplainAgentRunner(_searchToolkit));
         _selectedTheme = _current.UiTheme;
         _selectedArtStyle = !_current.PaperWatermark ? "none" : _current.BackgroundTheme;
         _selectedExplainStrategy = _current.ExplainStrategy;
@@ -62,9 +66,26 @@ public partial class SettingsWindow : Window
 
         TopDrag.MouseLeftButtonDown += (_, e) => { if (!ThemeManager.IsInteractive(e.OriginalSource as DependencyObject, TopDrag) && e.LeftButton == MouseButtonState.Pressed) try { DragMove(); } catch { } };
         LeftRail.MouseLeftButtonDown += (_, e) => { if (!ThemeManager.IsInteractive(e.OriginalSource as DependencyObject, LeftRail) && e.LeftButton == MouseButtonState.Pressed) try { DragMove(); } catch { } };
+        _onExternalThemeChanged = () =>
+        {
+            if (Dispatcher.HasShutdownStarted) return;
+            void Refresh()
+            {
+                UpdateThemeCards();
+                UpdateArtCards();
+                UpdateExplainStrategyCards();
+                RebuildAgentCards();
+                UpdateTypographyPreview();
+                if (_lastReleaseResult is not null) ApplyReleaseResult(_lastReleaseResult);
+            }
+            if (Dispatcher.CheckAccess()) Refresh();
+            else Dispatcher.BeginInvoke(Refresh);
+        };
+        ThemeManager.ThemeChanged += _onExternalThemeChanged;
+
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
         Closing += (_, _) => FlushPending();
-        Closed += (_, _) => { _debounce.Stop(); _cts.Cancel(); _cts.Dispose(); };
+        Closed += (_, _) => { ThemeManager.ThemeChanged -= _onExternalThemeChanged; _debounce.Stop(); _cts.Cancel(); _cts.Dispose(); };
 
         PopulateControls();
         WireLiveAutoApply();
@@ -449,8 +470,12 @@ public partial class SettingsWindow : Window
         };
         s.SearchApiKey = PwdSearchApiKey.Password.Trim();
         s.SearchBaseUrl = TxtSearchBaseUrl.Text.Trim();
-        if (!string.IsNullOrWhiteSpace(s.SearchBaseUrl))
+        if (s.SearchEngine == SearchEngineKind.Searxng)
+        {
+            if (string.IsNullOrWhiteSpace(s.SearchBaseUrl))
+                throw new ArgumentException("使用 SearXNG 时请填写实例地址（HTTPS 或本机 localhost）。");
             DaFeiYi.Storage.SettingsStore.ValidateBaseUrl(s.SearchBaseUrl);
+        }
         s.SearchIncludeAcademic = ChkSearchAcademic.IsChecked == true;
         s.SearchAllowPageRead = ChkSearchPageRead.IsChecked == true;
         s.ActiveAgentId = _activeAgentId;
@@ -696,9 +721,8 @@ public partial class SettingsWindow : Window
         try
         {
             var draft = BuildDraft();
-            var toolkit = new SearchToolkit();
-            var web = await toolkit.SearchWebAsync("Spin-orbit torque", draft, _cts.Token, 3);
-            var papers = draft.SearchIncludeAcademic ? await toolkit.SearchAcademicAsync("Spin-orbit torque", _cts.Token, 2) : [];
+            var web = await _searchToolkit.SearchWebAsync("Spin-orbit torque", draft, _cts.Token, 3);
+            var papers = draft.SearchIncludeAcademic ? await _searchToolkit.SearchAcademicAsync("Spin-orbit torque", _cts.Token, 2) : [];
             if (web.Count == 0 && papers.Count == 0)
                 SetFeedback("未能检索到结果，请检查网络连接或切换 Tavily / Brave / SearXNG 搜索引擎。", true);
             else
@@ -716,9 +740,8 @@ public partial class SettingsWindow : Window
         try
         {
             var draft = BuildDraft();
-            var dispatcher = new ExternalAgentDispatcher();
             string reply = "";
-            await foreach (var chunk in dispatcher.StreamAsync(new AiRequest(draft, "用一句话解释什么是量子隧穿效应", TranslateMode.Explain), agent, _cts.Token))
+            await foreach (var chunk in _agentDispatcher.StreamAsync(new AiRequest(draft, "用一句话解释什么是量子隧穿效应", TranslateMode.Explain), agent, _cts.Token))
                 if (chunk.Kind == StreamKind.Content) { reply += chunk.Delta; if (reply.Length >= 40) break; }
             string preview = reply.Replace('\r', ' ').Replace('\n', ' ').Trim();
             if (preview.Length > 30) preview = preview[..30] + "…";

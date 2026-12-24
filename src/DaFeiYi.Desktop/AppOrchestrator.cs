@@ -43,6 +43,8 @@ public sealed class AppOrchestrator : IDisposable
     private readonly Stopwatch _clock = Stopwatch.StartNew();
 
     private AppSettings _settings;
+    private string _sessionExplainStrategy;
+    private string _sessionAgentId;
     private readonly string _settingsPath;
 
     public SelectionCapsuleWindow Capsule { get; } = new();
@@ -84,6 +86,8 @@ public sealed class AppOrchestrator : IDisposable
     public AppOrchestrator(AppSettings settings, string? settingsPath = null, string? historyPath = null, string? termsPath = null, string? readingPath = null)
     {
         _settings = settings;
+        _sessionExplainStrategy = ExplainStrategy.Normalize(_settings.ExplainStrategy);
+        _sessionAgentId = _settings.ActiveAgentId;
         _settingsPath = settingsPath ?? LocalVault.SettingsPath;
         _explainRunner = new ExplainAgentRunner(_searchToolkit);
         _agentDispatcher = new ExternalAgentDispatcher(_explainRunner, _api);
@@ -236,11 +240,21 @@ public sealed class AppOrchestrator : IDisposable
         Orb.InteractionStarted += () => { _selVersion++; _pendingAt = 0; _selectionPolicy.Clear(); Capsule.Hide(); if (_reqCts is null) Orb.SetStatus("idle", IdleCaption, 0); };
     }
 
+    private AppSettings EffectiveUiSettings()
+    {
+        var eff = _settings.Clone();
+        eff.ExplainStrategy = _sessionExplainStrategy;
+        eff.ActiveAgentId = _sessionAgentId;
+        eff.Normalize();
+        return eff;
+    }
+
     private void ApplyUiState()
     {
-        Capsule.SetPolishStyle(_settings.PolishStyle);
-        Capsule.SetExplainAgents(_settings.ExplainStrategy, _settings.ActiveAgentId, _settings.Agents);
-        Reader.ApplySettings(_settings);
+        var eff = EffectiveUiSettings();
+        Capsule.SetPolishStyle(eff.PolishStyle);
+        Capsule.SetExplainAgents(eff.ExplainStrategy, eff.ActiveAgentId, eff.Agents);
+        Reader.ApplySettings(eff);
         Reader.SetRecent(_history.Recent);
         RefreshTerms();
     }
@@ -420,12 +434,12 @@ public sealed class AppOrchestrator : IDisposable
 
     private void ChangeExplainStrategy(string strategy, string? agentId, bool forceRun)
     {
-        _settings.ExplainStrategy = ExplainStrategy.Normalize(strategy);
-        if (!string.IsNullOrWhiteSpace(agentId)) _settings.ActiveAgentId = agentId;
-        _settings.Normalize();
-        Capsule.SetExplainAgents(_settings.ExplainStrategy, _settings.ActiveAgentId, _settings.Agents);
-        Reader.ApplySettings(_settings);
-        SaveQuietly();
+        // Per-card live override: preserves the user's saved default in settings.json
+        _sessionExplainStrategy = ExplainStrategy.Normalize(strategy);
+        if (!string.IsNullOrWhiteSpace(agentId)) _sessionAgentId = agentId;
+        var eff = EffectiveUiSettings();
+        Capsule.SetExplainAgents(eff.ExplainStrategy, eff.ActiveAgentId, eff.Agents);
+        Reader.ApplySettings(eff);
         if (forceRun && !_readingFocused && !string.IsNullOrWhiteSpace(_selectedText))
             _ = RequestAsync(TranslateMode.Explain, null, forceRefresh: true);
     }
@@ -467,6 +481,8 @@ public sealed class AppOrchestrator : IDisposable
             bool modeChanged = next.Mode != _settings.Mode;
             SettingsStore.Save(next, _settingsPath);
             _settings = next;
+            _sessionExplainStrategy = ExplainStrategy.Normalize(_settings.ExplainStrategy);
+            _sessionAgentId = _settings.ActiveAgentId;
             if (WpfApplication.Current is not null) ThemeManager.Apply(WpfApplication.Current, _settings.UiTheme);
             ApplyUiState();
             if (modeChanged) _clipboardWatch.Reset(Win32Native.GetClipboardSequenceNumber());
@@ -812,7 +828,7 @@ public sealed class AppOrchestrator : IDisposable
         _retryMode = mode; _retryQuestion = question; _retrySource = _selectedText;
         Reader.SetRecovery(false, false);
 
-        var snap = _settings.Clone();
+        var snap = EffectiveUiSettings();
         snap.TransientImage = _selectedImage?.Clone();
         snap.TransientReading = null;
         if (snap.TransientImage is not null && snap.Service != "web") snap.Model = snap.VisionModel;

@@ -78,11 +78,31 @@ public sealed class ExternalAgentDispatcher
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(agent.TimeoutSeconds));
 
-        await foreach (var chunk in _api.StreamAsync(subReq, timeout.Token).ConfigureAwait(false))
-            yield return chunk;
+        var enumerator = _api.StreamAsync(subReq, timeout.Token).GetAsyncEnumerator(timeout.Token);
+        try
+        {
+            while (true)
+            {
+                bool hasNext;
+                try { hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new TimeoutException($"外部 HTTP Agent「{agent.Name}」响应超时（>{agent.TimeoutSeconds}s）。");
+                }
+                if (!hasNext) break;
+                yield return enumerator.Current;
+            }
+        }
+        finally { await enumerator.DisposeAsync().ConfigureAwait(false); }
 
         yield return new AiStreamChunk(StreamKind.Trace, "", null,
             new AgentTraceEvent("agent-http", "🤖", $"派发 HTTP Agent · {agent.Name}", $"{agent.Model} · 已完成", "done"));
+    }
+
+    private static bool IsBatchWrapper(string path)
+    {
+        string ext = Path.GetExtension(path);
+        return ext.Equals(".cmd", StringComparison.OrdinalIgnoreCase) || ext.Equals(".bat", StringComparison.OrdinalIgnoreCase);
     }
 
     private static async IAsyncEnumerable<AiStreamChunk> StreamCliAgentAsync(
@@ -94,6 +114,13 @@ public sealed class ExternalAgentDispatcher
             throw new ArgumentException($"本机 Agent「{agent.Name}」未配置可执行命令。");
 
         string resolvedFile = ResolveExecutable(agent.Command) ?? agent.Command.Trim();
+        bool isBatch = IsBatchWrapper(resolvedFile);
+        if (isBatch && !agent.UseStdin && (agent.Arguments.Contains("{{prompt}}", StringComparison.OrdinalIgnoreCase)
+            || agent.Arguments.Contains("{{text}}", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException($"安全限制：批处理脚本（{Path.GetFileName(resolvedFile)}）禁止在命令行参数中直接拼接未转义文本。请在 Agent 配置中开启「通过 UTF-8 标准输入（stdin）投递内容」，或改指真实 .exe 程序。");
+        }
+
         string targetLang = LanguageEngine.EffectiveTarget(req.Settings, req.InputText, TranslateMode.Explain);
         string fullPrompt = BuildCliPrompt(req, agent, targetLang);
 
@@ -104,6 +131,8 @@ public sealed class ExternalAgentDispatcher
             ["lang"] = targetLang
         };
         var args = CommandLineTokenizer.Split(agent.Arguments, vars);
+        if (isBatch && args.Any(a => a.IndexOfAny(['\r', '\n']) >= 0))
+            throw new ArgumentException($"安全限制：批处理脚本（{Path.GetFileName(resolvedFile)}）参数不允许包含换行符。");
 
         yield return new AiStreamChunk(StreamKind.Trace, "", null,
             new AgentTraceEvent("agent-cli", "⚡", $"调度本机 Agent · {agent.Name}", Path.GetFileName(resolvedFile), "running"));
@@ -142,22 +171,11 @@ public sealed class ExternalAgentDispatcher
             try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
         });
 
-        // Write prompt over UTF-8 stdin and close cleanly
-        if (agent.UseStdin)
-        {
-            try
-            {
-                await proc.StandardInput.WriteAsync(fullPrompt.AsMemory(), timeout.Token).ConfigureAwait(false);
-                await proc.StandardInput.FlushAsync(timeout.Token).ConfigureAwait(false);
-            }
-            catch { }
-        }
-        try { proc.StandardInput.Close(); } catch { }
-
         var channel = Channel.CreateUnbounded<string>();
         var stderrBuf = new StringBuilder();
         bool gotStdout = false;
 
+        // Start stdout/stderr pumps BEFORE writing stdin to eliminate pipe deadlocks on large prompts
         var stdoutPump = Task.Run(async () =>
         {
             try
@@ -188,17 +206,59 @@ public sealed class ExternalAgentDispatcher
             catch { }
         }, CancellationToken.None);
 
-        await foreach (string chunk in channel.Reader.ReadAllAsync(timeout.Token).ConfigureAwait(false))
+        var stdinPump = Task.Run(async () =>
         {
-            gotStdout = true;
-            yield return new AiStreamChunk(StreamKind.Content, chunk);
-        }
+            try
+            {
+                if (agent.UseStdin)
+                {
+                    await proc.StandardInput.WriteAsync(fullPrompt.AsMemory(), timeout.Token).ConfigureAwait(false);
+                    await proc.StandardInput.FlushAsync(timeout.Token).ConfigureAwait(false);
+                }
+            }
+            catch { }
+            finally
+            {
+                try { proc.StandardInput.Close(); } catch { }
+            }
+        }, CancellationToken.None);
 
-        await Task.WhenAll(stdoutPump, stderrPump).ConfigureAwait(false);
-        try { await proc.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        bool completedNormally = false;
+        try
         {
-            throw new TimeoutException($"本机 Agent「{agent.Name}」执行超时（>{agent.TimeoutSeconds}s）。");
+            var reader = channel.Reader;
+            while (true)
+            {
+                bool canRead;
+                try { canRead = await reader.WaitToReadAsync(timeout.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new TimeoutException($"本机 Agent「{agent.Name}」执行超时（>{agent.TimeoutSeconds}s）。");
+                }
+                if (!canRead) break;
+                while (reader.TryRead(out string? chunk))
+                {
+                    gotStdout = true;
+                    yield return new AiStreamChunk(StreamKind.Content, chunk);
+                }
+            }
+
+            await Task.WhenAll(stdinPump, stdoutPump, stderrPump).ConfigureAwait(false);
+            try { await proc.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new TimeoutException($"本机 Agent「{agent.Name}」执行超时（>{agent.TimeoutSeconds}s）。");
+            }
+            completedNormally = true;
+        }
+        finally
+        {
+            // Ensure early iterator break (e.g. TestAgentAsync) never orphans the child process tree
+            if (!completedNormally)
+            {
+                try { timeout.Cancel(); } catch { }
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+            }
         }
 
         if (proc.ExitCode != 0)
@@ -258,7 +318,7 @@ public sealed class ExternalAgentDispatcher
             ("cli-codex", "Codex CLI", "codex", "exec -", true, "调用本机 OpenAI Codex CLI 进行深度分析与联网/代码排查"),
             ("cli-claude", "Claude Code", "claude", "-p --output-format text", true, "调用本机 Claude Code CLI 进行结构化分析与技术解释"),
             ("cli-gemini", "Gemini CLI", "gemini", "-p \"\"", true, "调用本机 Gemini CLI 辅助查证与双语解释"),
-            ("cli-agy", "Antigravity CLI", "agy", "--prompt {{prompt}}", false, "调用本机 Antigravity CLI 协助研究与任务处理")
+            ("cli-agy", "Antigravity CLI", "agy", "", true, "通过 UTF-8 标准输入安全调用本机 Antigravity CLI（可在编辑页按版本调整参数）")
         };
 
         var found = new List<AgentProfile>();

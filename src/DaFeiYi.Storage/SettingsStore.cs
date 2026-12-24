@@ -74,7 +74,8 @@ public static class SettingsStore
             s.ExplainStrategy = GetStr(root, "explainStrategy", s.ExplainStrategy);
             s.SearchEngine = GetStr(root, "searchEngine", s.SearchEngine);
             s.SearchBaseUrl = GetStr(root, "searchBaseUrl", s.SearchBaseUrl);
-            if (!string.IsNullOrWhiteSpace(s.SearchBaseUrl)) ValidateBaseUrl(s.SearchBaseUrl);
+            if (SearchEngineKind.Normalize(s.SearchEngine) == SearchEngineKind.Searxng && !string.IsNullOrWhiteSpace(s.SearchBaseUrl))
+                ValidateBaseUrl(s.SearchBaseUrl);
             s.SearchIncludeAcademic = GetBool(root, "searchIncludeAcademic", s.SearchIncludeAcademic);
             s.SearchAllowPageRead = GetBool(root, "searchAllowPageRead", s.SearchAllowPageRead);
             s.ActiveAgentId = GetStr(root, "activeAgentId", s.ActiveAgentId);
@@ -132,7 +133,8 @@ public static class SettingsStore
         path ??= LocalVault.SettingsPath;
         s.Normalize();
         PromptEngine.ValidateEndpoint(s.BaseUrl);
-        if (!string.IsNullOrWhiteSpace(s.SearchBaseUrl)) ValidateBaseUrl(s.SearchBaseUrl);
+        if (s.SearchEngine == SearchEngineKind.Searxng && !string.IsNullOrWhiteSpace(s.SearchBaseUrl))
+            ValidateBaseUrl(s.SearchBaseUrl);
         if (string.IsNullOrWhiteSpace(s.Model)) throw new ArgumentException("请填写模型名称。");
 
         string cipher = ProtectSecret(s.ApiKey);
@@ -229,8 +231,12 @@ public static class SettingsStore
     {
         if (!Uri.TryCreate((input ?? "").Trim(), UriKind.Absolute, out Uri? uri)
             || (uri.Scheme != "https" && !(uri.Scheme == "http" && uri.IsLoopback))
-            || uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
+            || uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0
+            || uri.Host.Contains('%') || uri.IdnHost.Contains('%'))
             throw new ArgumentException("搜索服务地址须使用 HTTPS（本机 localhost 允许 HTTP），且不含账号、查询或片段。");
+        string bareHost = uri.IdnHost.Trim('[', ']');
+        if (System.Net.IPAddress.TryParse(bareHost, out var ip) && UrlSafetyPolicy.IsLinkLocalOrMetadata(ip))
+            throw new ArgumentException("搜索服务地址不能指向链路本地、元数据或保留网段地址。");
     }
 
     private static bool TryProp(JsonElement root, string name, out JsonElement val)

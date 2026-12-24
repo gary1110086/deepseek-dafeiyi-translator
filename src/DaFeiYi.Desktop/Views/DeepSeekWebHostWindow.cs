@@ -295,10 +295,20 @@ public sealed class DeepSeekWebHostWindow : Window
             if (!editor) { ShowAccount(); throw new InvalidOperationException("官网未就绪，请先完成验证。"); }
             await CaptureAuthSessionAsync();
             bool wantWebSearch = req.Mode == TranslateMode.Explain && ExplainStrategy.Normalize(req.Settings.ExplainStrategy) == ExplainStrategy.Search;
-            if (await _browser.ExecuteScriptAsync(WebBridgeScripts.Configure(req.Settings.Thinking, wantWebSearch)) != "true")
+            string cfgResult = await _browser.ExecuteScriptAsync(WebBridgeScripts.Configure(req.Settings.Thinking, wantWebSearch));
+            if (cfgResult == "\"search-missing\"")
+            {
+                wantWebSearch = false;
+                yield return new AiStreamChunk(StreamKind.Trace, "", null, new AgentTraceEvent("web-native", "🌐", "DeepSeek 官网联网搜索", "当前页面未提供联网按钮，已自动以普通解释继续", "warn"));
+            }
+            else if (cfgResult != "\"ok\"")
+            {
                 throw new InvalidOperationException("当前页面无法切换思考或联网模式，可关闭后重试。");
-            if (wantWebSearch)
+            }
+            else if (wantWebSearch)
+            {
                 yield return new AiStreamChunk(StreamKind.Trace, "", null, new AgentTraceEvent("web-native", "🌐", "DeepSeek 官网联网搜索", "实时检索中…", "running"));
+            }
 
             if (batch is { Files.Count: > 0 })
             {

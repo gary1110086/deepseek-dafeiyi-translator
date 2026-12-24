@@ -215,6 +215,9 @@ public sealed class CoreTests
         Assert.False(UrlSafetyPolicy.TryValidateExternalHttps("javascript:alert(1)", out _));
         Assert.False(UrlSafetyPolicy.TryValidateExternalHttps("https://user:pass@example.com/a", out _));
         Assert.False(UrlSafetyPolicy.TryValidateExternalHttps("https://localhost/admin", out _));
+        Assert.False(UrlSafetyPolicy.TryValidateExternalHttps("https://[fe80::1%25eth0]/admin", out _));
+        Assert.Throws<ArgumentException>(() => PromptEngine.ValidateEndpoint("https://169.254.169.254/v1"));
+        Assert.Throws<ArgumentException>(() => PromptEngine.ValidateEndpoint("https://[fe80::1%25eth0]/v1"));
 
         Assert.True(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("127.0.0.1")));
         Assert.True(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("10.0.0.1")));

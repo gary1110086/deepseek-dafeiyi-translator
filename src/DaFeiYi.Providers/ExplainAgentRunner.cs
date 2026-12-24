@@ -48,9 +48,11 @@ public sealed class ExplainAgentRunner
             throw new ArgumentException("请先在「设置 → 连接与模型」填写 API Key。");
         if (string.IsNullOrWhiteSpace(req.InputText))
             throw new ArgumentException("没有选中文字。");
+        if (req.InputText.Length > 6000)
+            throw new ArgumentException("选中文字超过 6000 字符，请缩小选区。");
 
         var endpoint = PromptEngine.ValidateEndpoint(s.BaseUrl);
-        int timeoutSec = s.Thinking && PromptEngine.SupportsThinking(s.Model) ? 180 : 120;
+        int timeoutSec = specialist?.TimeoutSeconds is > 0 ? specialist.TimeoutSeconds : (s.Thinking && PromptEngine.SupportsThinking(s.Model) ? 180 : 120);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSec));
 
@@ -96,7 +98,7 @@ public sealed class ExplainAgentRunner
             if (round == 0 && allowTools && resp.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
             {
                 resp.Dispose();
-                await foreach (var fbChunk in RunRagFallbackAsync(req, specialist, endpoint, includeAcademic, collectedSources, seenUrls, timeout.Token).ConfigureAwait(false))
+                await foreach (var fbChunk in RunRagFallbackAsync(req, specialist, endpoint, includeAcademic, collectedSources, seenUrls, timeoutSec, timeout.Token, ct).ConfigureAwait(false))
                     yield return fbChunk;
                 yield break;
             }
@@ -105,6 +107,7 @@ public sealed class ExplainAgentRunner
             var roundReasoning = new StringBuilder();
             var toolCalls = new SortedDictionary<int, ToolCallAcc>();
             string? finishReason = null;
+            bool streamDone = false;
 
             using (resp)
             {
@@ -113,12 +116,15 @@ public sealed class ExplainAgentRunner
 
                 if (resp.Content.Headers.ContentType?.MediaType == "application/json")
                 {
-                    string raw = await resp.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                    string raw;
+                    try { raw = await resp.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException($"联网解释超时（>{timeoutSec} 秒），请稍后重试。"); }
                     var (c, r, tcs, fr) = ParseNonStreamJson(raw);
                     if (r.Length > 0) { roundReasoning.Append(r); yield return new AiStreamChunk(StreamKind.Reasoning, r); }
-                    if (c.Length > 0) { roundContent.Append(c); yield return new AiStreamChunk(StreamKind.Content, c); }
+                    if (c.Length > 0) { roundContent.Append(c); if (tcs.Count == 0) yield return new AiStreamChunk(StreamKind.Content, c); }
                     foreach (var kv in tcs) toolCalls[kv.Key] = kv.Value;
                     finishReason = fr;
+                    streamDone = true;
                 }
                 else
                 {
@@ -127,17 +133,22 @@ public sealed class ExplainAgentRunner
                     var frame = new StringBuilder();
                     while (true)
                     {
-                        string? line = await reader.ReadLineAsync(timeout.Token).ConfigureAwait(false);
+                        string? line;
+                        try { line = await reader.ReadLineAsync(timeout.Token).ConfigureAwait(false); }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                        {
+                            throw new TimeoutException($"联网解释超时（>{timeoutSec} 秒），请稍后重试。");
+                        }
                         if (line is null) break;
                         if (line.Length == 0)
                         {
                             if (frame.Length == 0) continue;
                             string data = frame.ToString().Trim();
                             frame.Clear();
-                            if (data == "[DONE]") break;
+                            if (data == "[DONE]") { streamDone = true; break; }
                             var (c, r, fr) = ParseSseDelta(data, toolCalls);
                             if (r.Length > 0) { roundReasoning.Append(r); yield return new AiStreamChunk(StreamKind.Reasoning, r); }
-                            if (c.Length > 0) { roundContent.Append(c); yield return new AiStreamChunk(StreamKind.Content, c); }
+                            if (c.Length > 0) { roundContent.Append(c); if (toolCalls.Count == 0) yield return new AiStreamChunk(StreamKind.Content, c); }
                             if (!string.IsNullOrEmpty(fr)) finishReason = fr;
                         }
                         else if (line.StartsWith("data:", StringComparison.Ordinal))
@@ -148,6 +159,12 @@ public sealed class ExplainAgentRunner
                     }
                 }
             }
+
+            if (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+                throw new TimeoutException($"联网解释超时（>{timeoutSec} 秒），请稍后重试。");
+            ct.ThrowIfCancellationRequested();
+            if (!streamDone && toolCalls.Count == 0)
+                throw new InvalidDataException("连接在生成完成前断开，可点击重试。");
 
             if (toolCalls.Count == 0 || !allowTools)
             {
@@ -192,7 +209,11 @@ public sealed class ExplainAgentRunner
                 execTasks.Add((callId, stepId, icon, label, detail, ExecuteToolAsync(fnName, fnArgs, req, timeout.Token)));
             }
 
-            await Task.WhenAll(execTasks.Select(t => t.Work)).ConfigureAwait(false);
+            try { await Task.WhenAll(execTasks.Select(t => t.Work)).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new TimeoutException($"联网检索超时（>{timeoutSec} 秒），请稍后重试。");
+            }
 
             foreach (var item in execTasks)
             {
@@ -229,15 +250,17 @@ public sealed class ExplainAgentRunner
         bool includeAcademic,
         List<SearchSource> collected,
         HashSet<string> seenUrls,
-        [EnumeratorCancellation] CancellationToken ct)
+        int timeoutSec,
+        CancellationToken timeoutToken,
+        [EnumeratorCancellation] CancellationToken userCt)
     {
         string query = BuildCompactQuery(req.InputText);
         yield return new AiStreamChunk(StreamKind.Trace, "", null,
             new AgentTraceEvent("rag-web", "🔍", "联网检索", query, "running"));
 
-        var webTask = SafeSearch(() => _toolkit.SearchWebAsync(query, req.Settings, ct, 4));
+        var webTask = SafeSearch(() => _toolkit.SearchWebAsync(query, req.Settings, timeoutToken, 4));
         var acadTask = includeAcademic
-            ? SafeSearch(() => _toolkit.SearchAcademicAsync(query, ct, 3))
+            ? SafeSearch(() => _toolkit.SearchAcademicAsync(query, timeoutToken, 3))
             : Task.FromResult<IReadOnlyList<SearchSource>>([]);
 
         await Task.WhenAll(webTask, acadTask).ConfigureAwait(false);
@@ -267,39 +290,77 @@ public sealed class ExplainAgentRunner
         string sys = PromptEngine.BuildSearchExplainSystemPrompt(req.Settings, req.InputText, specialist, req.TermReference);
         var messages = new List<Dictionary<string, object>>
         {
-            new() { ["role"] = "system", ["content"] = sys },
-            new() { ["role"] = "user", ["content"] = sb.ToString() }
+            new() { ["role"] = "system", ["content"] = sys }
         };
-
-        using var httpReq = new HttpRequestMessage(HttpMethod.Post, endpoint);
-        httpReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", req.Settings.ApiKey.Trim());
-        httpReq.Content = new StringContent(BuildPayload(req.Settings, messages, null), Encoding.UTF8, "application/json");
-        using var resp = await ClientFor(endpoint).SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(DeepSeekApiProvider.StatusError((int)resp.StatusCode));
-
-        await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using var reader = new StreamReader(stream, Encoding.UTF8);
-        var frame = new StringBuilder();
-        var dummy = new SortedDictionary<int, ToolCallAcc>();
-        while (true)
+        if (req.History is { Count: > 0 })
         {
-            string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
-            if (line is null) break;
-            if (line.Length == 0)
+            foreach (var h in req.History)
+                if (!string.Equals(h.GetValueOrDefault("role"), "system", StringComparison.OrdinalIgnoreCase))
+                    messages.Add(new Dictionary<string, object> { ["role"] = h["role"], ["content"] = h["content"] });
+        }
+        messages.Add(new Dictionary<string, object> { ["role"] = "user", ["content"] = sb.ToString() });
+
+        HttpResponseMessage resp;
+        try
+        {
+            using var httpReq = new HttpRequestMessage(HttpMethod.Post, endpoint);
+            httpReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", req.Settings.ApiKey.Trim());
+            httpReq.Content = new StringContent(BuildPayload(req.Settings, messages, null), Encoding.UTF8, "application/json");
+            resp = await ClientFor(endpoint).SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, timeoutToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!userCt.IsCancellationRequested)
+        {
+            throw new TimeoutException($"联网解释超时（>{timeoutSec} 秒），请稍后重试。");
+        }
+
+        using (resp)
+        {
+            if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(DeepSeekApiProvider.StatusError((int)resp.StatusCode));
+
+            if (resp.Content.Headers.ContentType?.MediaType == "application/json")
             {
-                if (frame.Length == 0) continue;
-                string data = frame.ToString().Trim();
-                frame.Clear();
-                if (data == "[DONE]") break;
-                var (c, r, _) = ParseSseDelta(data, dummy);
+                string raw;
+                try { raw = await resp.Content.ReadAsStringAsync(timeoutToken).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!userCt.IsCancellationRequested) { throw new TimeoutException($"联网解释超时（>{timeoutSec} 秒），请稍后重试。"); }
+                var (c, r, _, _) = ParseNonStreamJson(raw);
                 if (r.Length > 0) yield return new AiStreamChunk(StreamKind.Reasoning, r);
-                if (c.Length > 0) yield return new AiStreamChunk(StreamKind.Content, c);
+                if (string.IsNullOrWhiteSpace(c)) throw new InvalidDataException("服务未返回可显示的解释内容。");
+                yield return new AiStreamChunk(StreamKind.Content, c);
+                yield break;
             }
-            else if (line.StartsWith("data:", StringComparison.Ordinal))
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(timeoutToken).ConfigureAwait(false);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var frame = new StringBuilder();
+            var dummy = new SortedDictionary<int, ToolCallAcc>();
+            bool done = false, gotText = false;
+            while (true)
             {
-                if (frame.Length > 0) frame.Append('\n');
-                frame.Append(line[5..].TrimStart());
+                string? line;
+                try { line = await reader.ReadLineAsync(timeoutToken).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!userCt.IsCancellationRequested) { throw new TimeoutException($"联网解释超时（>{timeoutSec} 秒），请稍后重试。"); }
+                if (line is null) break;
+                if (line.Length == 0)
+                {
+                    if (frame.Length == 0) continue;
+                    string data = frame.ToString().Trim();
+                    frame.Clear();
+                    if (data == "[DONE]") { done = true; break; }
+                    var (c, r, _) = ParseSseDelta(data, dummy);
+                    if (r.Length > 0) yield return new AiStreamChunk(StreamKind.Reasoning, r);
+                    if (c.Length > 0) { gotText = true; yield return new AiStreamChunk(StreamKind.Content, c); }
+                }
+                else if (line.StartsWith("data:", StringComparison.Ordinal))
+                {
+                    if (frame.Length > 0) frame.Append('\n');
+                    frame.Append(line[5..].TrimStart());
+                }
             }
+            if (timeoutToken.IsCancellationRequested && !userCt.IsCancellationRequested)
+                throw new TimeoutException($"联网解释超时（>{timeoutSec} 秒），请稍后重试。");
+            userCt.ThrowIfCancellationRequested();
+            if (!done) throw new InvalidDataException("连接在生成完成前断开，可点击重试。");
+            if (!gotText) throw new InvalidDataException("服务未返回可显示的解释内容。");
         }
     }
 

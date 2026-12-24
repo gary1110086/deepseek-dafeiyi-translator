@@ -218,6 +218,17 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
             var editorFg = Assert.IsType<System.Windows.Media.SolidColorBrush>(editor.Foreground);
             Assert.True(editorFg.Color.R > 200 && editorFg.Color.G > 200 && editorFg.Color.B > 200,
                 $"墨夜深色主题下 Agent 编辑弹窗文字应继承浅色前景色，实际为 {editorFg.Color}");
+
+            // Important #9: Hidden SearXNG invalid URL must not block ApplyNow when engine is Auto
+            var hiddenUrlBox = Assert.IsType<System.Windows.Controls.TextBox>(win.FindName("TxtSearchBaseUrl"));
+            hiddenUrlBox.Text = "not-a-valid-url";
+            Assert.True(win.ApplyNow(), "选择自动零配置引擎时，隐藏的 SearXNG 地址框不应阻塞其他设置实时保存");
+
+            // Important #8: External theme switch refreshes Agent cards & strategy cards
+            ThemeManager.Apply(Application.Current!, "ocean");
+            var cardFast = Assert.IsType<System.Windows.Controls.Border>(win.FindName("CardExpFast"));
+            var fastBg = Assert.IsType<System.Windows.Media.SolidColorBrush>(cardFast.Background);
+            Assert.True(fastBg.Color.R > 200, $"外部切回浅色海盐主题后策略卡片背景应同步刷新为浅色，实际为 {fastBg.Color}");
         }
         finally
         {
