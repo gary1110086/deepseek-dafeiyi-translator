@@ -435,9 +435,17 @@ public sealed class AppOrchestrator : IDisposable
 
     private void ChangeExplainStrategy(string strategy, string? agentId, bool forceRun)
     {
-        // Per-card live override: preserves the user's saved default in settings.json
-        _sessionExplainStrategy = ExplainStrategy.Normalize(strategy);
-        if (!string.IsNullOrWhiteSpace(agentId)) _sessionAgentId = agentId;
+        // Persist user's explain mode choice just like TargetLanguage & PolishStyle so restarts never snap back to 直解
+        string normalized = ExplainStrategy.Normalize(strategy);
+        _sessionExplainStrategy = normalized;
+        _settings.ExplainStrategy = normalized;
+        if (!string.IsNullOrWhiteSpace(agentId))
+        {
+            _sessionAgentId = agentId;
+            _settings.ActiveAgentId = agentId;
+        }
+        _settings.Normalize();
+        SaveQuietly();
         var eff = EffectiveUiSettings();
         Capsule.SetExplainAgents(eff.ExplainStrategy, eff.ActiveAgentId, eff.Agents);
         Reader.ApplySettings(eff);

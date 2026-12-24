@@ -137,7 +137,7 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Border Width="3" CornerRadius="1.5" Margin="0,1,8,1" Background="{DynamicResource Accent.Primary}" />
-                                        <ScrollViewer x:Name="SourceScroll" Grid.Column="1" MaxHeight="20" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <ScrollViewer x:Name="SourceScroll" Grid.Column="1" MaxHeight="20" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                             <TextBlock x:Name="SourceBlock" Text="选中任意段落即可翻译、解释或润色。" FontSize="12"
                                                        Foreground="{DynamicResource Text.Secondary}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                                         </ScrollViewer>
