@@ -260,4 +260,32 @@ public sealed class CoreTests
         Assert.Equal("推公式", migrated.Agents.First(a => a.Id == AgentPresets.DerivationId).Name);
         Assert.Equal("我的专属排错", migrated.Agents.First(a => a.Id == AgentPresets.CodeId).Name);
     }
+
+    [Fact(DisplayName = "鼠标划词空间过滤拒绝跨面板旧选区并精准命中当前拖拽选区")]
+    public void SelectionSpatialFilterRejectsStaleSelectionInOtherPane()
+    {
+        var dragBox = SelectionSpatialFilter.BuildDragBox(600, 480, 690, 482);
+        var fullWindow = new UiRect(0, 0, 1920, 1080);
+
+        // Stale selection in another pane (e.g. ". Dr. Tan Swee Tiam" far above/left) must be rejected even inside full-window Document
+        var staleRange = new[] { new UiRect(100, 120, 140, 22) };
+        Assert.False(SelectionSpatialFilter.IsSelectionNearDrag(dragBox, staleRange, fullWindow));
+
+        // Active selection under mouse drag (e.g. "重启后会") must be accepted
+        var activeRange = new[] { new UiRect(602, 474, 86, 22) };
+        Assert.True(SelectionSpatialFilter.IsSelectionNearDrag(dragBox, activeRange, fullWindow));
+
+        // Multi-range selection: only ranges near drag count; completely distant ranges rejected
+        Assert.True(SelectionSpatialFilter.IsRangeNearDrag(dragBox, activeRange[0]));
+        Assert.False(SelectionSpatialFilter.IsRangeNearDrag(dragBox, staleRange[0]));
+
+        // Legacy control without range bounding rects falls back to element rect
+        Assert.True(SelectionSpatialFilter.IsSelectionNearDrag(dragBox, [], new UiRect(550, 400, 300, 200)));
+        Assert.False(SelectionSpatialFilter.IsSelectionNearDrag(dragBox, [], new UiRect(10, 10, 200, 200)));
+
+        // Spatial BFS pruning skips distant panes but descends into overlapping or empty/unmeasured containers
+        Assert.False(SelectionSpatialFilter.ShouldDescend(dragBox, new UiRect(0, 0, 320, 900)));
+        Assert.True(SelectionSpatialFilter.ShouldDescend(dragBox, new UiRect(500, 0, 900, 1000)));
+        Assert.True(SelectionSpatialFilter.ShouldDescend(dragBox, UiRect.Empty));
+    }
 }

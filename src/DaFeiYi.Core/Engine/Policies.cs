@@ -268,6 +268,56 @@ public static class SpeechText
     }
 }
 
+public readonly record struct UiRect(double X, double Y, double Width, double Height)
+{
+    public static readonly UiRect Empty = new(double.NaN, double.NaN, 0, 0);
+
+    public bool IsValid =>
+        double.IsFinite(X) && double.IsFinite(Y)
+        && double.IsFinite(Width) && double.IsFinite(Height)
+        && Width > 0 && Height > 0;
+
+    public double Right => X + Width;
+    public double Bottom => Y + Height;
+
+    public bool Intersects(UiRect other) =>
+        IsValid && other.IsValid
+        && X <= other.Right && Right >= other.X
+        && Y <= other.Bottom && Bottom >= other.Y;
+}
+
+public static class SelectionSpatialFilter
+{
+    public static UiRect BuildDragBox(double downX, double downY, double upX, double upY, double padX = 64, double padY = 48)
+    {
+        double left = Math.Min(downX, upX) - padX;
+        double top = Math.Min(downY, upY) - padY;
+        double right = Math.Max(downX, upX) + padX;
+        double bottom = Math.Max(downY, upY) + padY;
+        return new UiRect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+    }
+
+    public static bool IsRangeNearDrag(UiRect dragBox, UiRect rangeRect) =>
+        dragBox.IsValid && rangeRect.IsValid && dragBox.Intersects(rangeRect);
+
+    public static bool IsSelectionNearDrag(UiRect dragBox, IReadOnlyList<UiRect> rangeRects, UiRect elementRect)
+    {
+        if (!dragBox.IsValid) return true;
+        bool hasValidRangeRect = false;
+        for (int i = 0; i < rangeRects.Count; i++)
+        {
+            if (!rangeRects[i].IsValid) continue;
+            hasValidRangeRect = true;
+            if (dragBox.Intersects(rangeRects[i])) return true;
+        }
+        if (hasValidRangeRect) return false;
+        return elementRect.IsValid && dragBox.Intersects(elementRect);
+    }
+
+    public static bool ShouldDescend(UiRect dragBox, UiRect containerRect) =>
+        !dragBox.IsValid || !containerRect.IsValid || dragBox.Intersects(containerRect);
+}
+
 public static class WindowPlacement
 {
     public static (double X, double Y) PlaceNear(double x, double y, double w, double h, double left, double top, double areaW, double areaH)

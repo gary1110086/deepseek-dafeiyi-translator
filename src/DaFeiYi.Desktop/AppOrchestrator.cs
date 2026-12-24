@@ -74,11 +74,11 @@ public sealed class AppOrchestrator : IDisposable
     private string _selectedText = "", _rawSelectedText = "", _retryMode = TranslateMode.Translate, _retrySource = "", _readingQuestion = "";
     private string? _retryQuestion;
     private ImagePayload? _selectedImage;
-    private WpfPoint _anchor = new(420, 260), _downPt, _lastUpPt, _pendingPt;
+    private WpfPoint _anchor = new(420, 260), _downPt, _lastUpPt, _pendingPt, _pendingDownPt;
     private IntPtr _chipOwner, _pendingHwnd, _hotkeyHwnd, _replaceTargetHwnd;
     private long _chipActionAt, _popupActionAt, _lastUpTime = -1000, _pendingAt;
     private int _selVersion, _pendingVer, _ocrStartVer;
-    private bool _disposed, _ocrStarting, _popupOutsidePress, _mouseDown, _shiftDown, _readingFocused, _readingRetry, _readingEscHeld, _sourceHealedPdf;
+    private bool _disposed, _ocrStarting, _popupOutsidePress, _mouseDown, _shiftDown, _pendingPreferPointer, _readingFocused, _readingRetry, _readingEscHeld, _sourceHealedPdf;
 
     private bool ReadingIsSaved => ReferenceEquals(_reading, _savedReading);
     private string IdleCaption => _settings.Mode == "companion" ? "陪伴模式" : _settings.Enabled ? "就绪" : "已暂停";
@@ -594,14 +594,14 @@ public sealed class AppOrchestrator : IDisposable
 
         if (!captureActive) { _mouseDown = left; _shiftDown = shift; _pendingAt = 0; return; }
         if (left && !_mouseDown) { _downPt = pt; if (external) { _selVersion++; _pendingAt = 0; if (!Reader.Pinned) HandleReaderAction(2, pt); } }
-        if (mouseRel && ((pt - _downPt).Length > 3 || (_clock.ElapsedMilliseconds - _lastUpTime < 500 && (pt - _lastUpPt).Length < 7) || shift)) ScheduleProbe(fg, pt);
+        if (mouseRel && ((pt - _downPt).Length > 3 || (_clock.ElapsedMilliseconds - _lastUpTime < 500 && (pt - _lastUpPt).Length < 7) || shift)) ScheduleProbe(fg, pt, _downPt, preferPointer: true);
         if (mouseRel) { _lastUpTime = _clock.ElapsedMilliseconds; _lastUpPt = pt; }
-        if (shiftRel) ScheduleProbe(fg, pt);
+        if (shiftRel) ScheduleProbe(fg, pt, pt, preferPointer: false);
         _mouseDown = left; _shiftDown = shift;
         if (_pendingAt > 0 && _clock.ElapsedMilliseconds >= _pendingAt && !left)
         {
-            var h = _pendingHwnd; var p = _pendingPt; int v = _pendingVer; _pendingAt = 0;
-            _ = ProbeSelectionAsync(h, p, v);
+            var h = _pendingHwnd; var p = _pendingPt; var down = _pendingDownPt; bool prefPtr = _pendingPreferPointer; int v = _pendingVer; _pendingAt = 0;
+            _ = ProbeSelectionAsync(h, p, down, prefPtr, v);
         }
     }
 
@@ -710,15 +710,15 @@ public sealed class AppOrchestrator : IDisposable
         else if (action == SelectionAction.Translate) { _replaceTargetHwnd = IntPtr.Zero; PrepareSourceText(text, true); _selectedImage = null; _anchor = Win32Native.Cursor(); ClearConv(); _ = RequestAsync(TranslateMode.Translate, null); }
     }
 
-    private void ScheduleProbe(IntPtr hwnd, WpfPoint pt)
+    private void ScheduleProbe(IntPtr hwnd, WpfPoint pt, WpfPoint downPt, bool preferPointer)
     {
-        _pendingHwnd = hwnd; _pendingPt = pt; _pendingVer = ++_selVersion;
+        _pendingHwnd = hwnd; _pendingPt = pt; _pendingDownPt = downPt; _pendingPreferPointer = preferPointer; _pendingVer = ++_selVersion;
         _pendingAt = _clock.ElapsedMilliseconds + (_settings.Mode == "auto" ? _settings.AutoDelay : 160);
     }
 
-    private async Task ProbeSelectionAsync(IntPtr hwnd, WpfPoint pt, int ver)
+    private async Task ProbeSelectionAsync(IntPtr hwnd, WpfPoint pt, WpfPoint downPt, bool preferPointer, int ver)
     {
-        var result = await SelectionReader.ReadAsync(hwnd, pt);
+        var result = await SelectionReader.ReadAsync(hwnd, pt, downPt, preferPointer);
         if (_disposed || ver != _selVersion || Win32Native.GetForegroundWindow() != hwnd) return;
         if (result.Password) { _selectionPolicy.Clear(); HideCapsule(); return; }
         string text = result.Text;
@@ -756,7 +756,7 @@ public sealed class AppOrchestrator : IDisposable
         var fg = Win32Native.GetForegroundWindow(); var pt = Win32Native.Cursor();
         CancelOcr(); HideCapsule();
         if (Win32Native.IsOwnWindow(fg)) return;
-        var res = await SelectionReader.ReadAsync(fg, pt);
+        var res = await SelectionReader.ReadAsync(fg, pt, null, preferPointer: false);
         if (_disposed || ver != _selVersion || Win32Native.GetForegroundWindow() != fg || res.Password) return;
         string text = res.Text;
         if (text.Length == 0) { try { text = await Win32Native.TryCopySelectionAsync(fg); } catch (Exception e) { ShowNotice(e.Message, pt); return; } }
