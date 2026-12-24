@@ -294,8 +294,11 @@ public sealed class DeepSeekWebHostWindow : Window
             }
             if (!editor) { ShowAccount(); throw new InvalidOperationException("官网未就绪，请先完成验证。"); }
             await CaptureAuthSessionAsync();
-            if (await _browser.ExecuteScriptAsync(WebBridgeScripts.Configure(req.Settings.Thinking)) != "true")
-                throw new InvalidOperationException("当前页面无法切换深度思考，可关闭后重试。");
+            bool wantWebSearch = req.Mode == TranslateMode.Explain && ExplainStrategy.Normalize(req.Settings.ExplainStrategy) == ExplainStrategy.Search;
+            if (await _browser.ExecuteScriptAsync(WebBridgeScripts.Configure(req.Settings.Thinking, wantWebSearch)) != "true")
+                throw new InvalidOperationException("当前页面无法切换思考或联网模式，可关闭后重试。");
+            if (wantWebSearch)
+                yield return new AiStreamChunk(StreamKind.Trace, "", null, new AgentTraceEvent("web-native", "🌐", "DeepSeek 官网联网搜索", "实时检索中…", "running"));
 
             if (batch is { Files.Count: > 0 })
             {
@@ -341,7 +344,9 @@ public sealed class DeepSeekWebHostWindow : Window
             if (!sent) throw new InvalidOperationException("官网发送按钮不可用，请检查页面状态。");
 
             var decoder = new WebAnswerStream();
-            int read = 0; string emitted = "", emittedThink = "";
+            int read = 0, emittedSources = 0;
+            bool webSearchMarkedDone = false;
+            string emitted = "", emittedThink = "";
             var sw = Stopwatch.StartNew();
             while (sw.Elapsed.TotalSeconds < (req.Settings.Thinking ? 180 : 90))
             {
@@ -351,10 +356,23 @@ public sealed class DeepSeekWebHostWindow : Window
                 if (st is null || st.Value.GetProperty("id").GetString() != id) throw new InvalidOperationException("官网会话已切换，请重试。");
                 string body = st.Value.GetProperty("body").GetString() ?? "";
                 if (body.Length > read) { decoder.Feed(body[read..]); read = body.Length; }
+                var liveSources = decoder.Sources;
+                while (emittedSources < liveSources.Count)
+                    yield return new AiStreamChunk(StreamKind.Source, "", liveSources[emittedSources++], null);
                 string thinking = decoder.Thinking;
                 if (thinking.Length > emittedThink.Length) { yield return new AiStreamChunk(StreamKind.Reasoning, thinking[emittedThink.Length..]); emittedThink = thinking; }
                 string answer = decoder.Answer;
-                if (answer.Length > emitted.Length) { yield return new AiStreamChunk(StreamKind.Content, answer[emitted.Length..]); emitted = answer; }
+                if (answer.Length > emitted.Length)
+                {
+                    if (wantWebSearch && !webSearchMarkedDone)
+                    {
+                        webSearchMarkedDone = true;
+                        yield return new AiStreamChunk(StreamKind.Trace, "", null,
+                            new AgentTraceEvent("web-native", "🌐", "DeepSeek 官网联网搜索", emittedSources > 0 ? $"已引用 {emittedSources} 条来源" : "已完成检索", "done"));
+                    }
+                    yield return new AiStreamChunk(StreamKind.Content, answer[emitted.Length..]);
+                    emitted = answer;
+                }
                 if (decoder.Error.Length > 0) throw new InvalidOperationException(decoder.Error);
                 if (st.Value.GetProperty("done").GetBoolean())
                 {

@@ -458,4 +458,21 @@ public sealed class ProviderTests
         Assert.Contains(detected, a => a.Command.Equals("codex", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(detected, a => a.Command.Equals("claude", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact(DisplayName = "官网桥接按策略控制原生联网搜索开关并解析安全来源片段")]
+    public void WebsiteBridgeSupportsNativeWebSearch()
+    {
+        string offScript = WebBridgeScripts.Configure(deep: false, webSearch: false);
+        string onScript = WebBridgeScripts.Configure(deep: false, webSearch: true);
+        Assert.Contains("selected(s)!==false", offScript);
+        Assert.Contains("selected(s)!==true", onScript);
+
+        var stream = new WebAnswerStream();
+        stream.Feed("data: {\"v\":{\"response\":{\"fragments\":[{\"type\":\"SEARCH\",\"results\":[{\"title\":\"DeepSeek Paper\",\"url\":\"https://arxiv.org/abs/2501.12948\",\"snippet\":\"Reasoning RL\"},{\"title\":\"Unsafe\",\"url\":\"javascript:void(0)\"}]},{\"type\":\"RESPONSE\",\"content\":\"结论 [1]\"}],\"status\":\"FINISHED\"}}}\n\n");
+        Assert.True(stream.Finished);
+        Assert.Equal("结论 [1]", stream.Answer);
+        var only = Assert.Single(stream.Sources);
+        Assert.Equal("https://arxiv.org/abs/2501.12948", only.Url);
+        Assert.Equal("DeepSeek Paper", only.Title);
+    }
 }

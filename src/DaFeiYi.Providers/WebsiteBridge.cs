@@ -58,6 +58,35 @@ public sealed class WebAnswerStream
 
     public string Answer => CollectFragments("RESPONSE");
     public string Thinking => CollectFragments("THINK");
+    public IReadOnlyList<SearchSource> Sources => CollectSearchSources();
+
+    private IReadOnlyList<SearchSource> CollectSearchSources()
+    {
+        if (_doc["response"] is not JsonObject resp || resp["fragments"] is not JsonArray arr) return [];
+        var list = new List<SearchSource>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var node in arr)
+        {
+            if (node is not JsonObject f) continue;
+            string type = f["type"]?.GetValue<string>() ?? "";
+            if (!type.Contains("SEARCH", StringComparison.OrdinalIgnoreCase)) continue;
+            var results = f["results"] as JsonArray ?? f["items"] as JsonArray;
+            if (results is null) continue;
+            foreach (var r in results)
+            {
+                if (r is not JsonObject ro) continue;
+                string title = (ro["title"]?.GetValue<string>() ?? "").Trim();
+                string url = (ro["url"]?.GetValue<string>() ?? "").Trim();
+                string snippet = (ro["snippet"]?.GetValue<string>() ?? ro["content"]?.GetValue<string>() ?? "").Trim();
+                if (title.Length == 0 || !UrlSafetyPolicy.TryValidateExternalHttps(url, out var safe) || safe is null) continue;
+                if (!seen.Add(safe.AbsoluteUri)) continue;
+                string domain = UrlSafetyPolicy.ExtractDomain(safe.AbsoluteUri);
+                string kind = domain.Contains("arxiv", StringComparison.OrdinalIgnoreCase) || domain.Contains("doi.org", StringComparison.OrdinalIgnoreCase) ? "paper" : "web";
+                list.Add(new SearchSource(list.Count + 1, title, safe.AbsoluteUri, domain, kind, "", snippet));
+            }
+        }
+        return list;
+    }
 
     private string CollectFragments(string type)
     {
@@ -234,8 +263,8 @@ const stop=()=>controls().find(e=>/停止|停止生成|\bStop\b|\bCancel\b/i.tes
     public static string FillDraft(string draft) =>
         Composer + @"const el=editor();if(!el)return 'missing';if((el.value||el.innerText||'').trim())return 'occupied';const text=" + JsonSerializer.Serialize(draft) + @";el.focus();if(el.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,text);el.dispatchEvent(new Event('input',{bubbles:true}));}else{el.textContent=text;el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}return 'filled';})()";
 
-    public static string Configure(bool deep) =>
-        Composer + @"if(!editor())return false;const t=thinking();if(!t&&" + (deep ? "true" : "false") + @")return false;if(t&&selected(t)!==" + (deep ? "true" : "false") + @"){if(!enabled(t))return false;t.click();}const s=search();if(s&&selected(s)){if(!enabled(s))return false;s.click();}return true;})()";
+    public static string Configure(bool deep, bool webSearch = false) =>
+        Composer + @"if(!editor())return false;const t=thinking();if(!t&&" + (deep ? "true" : "false") + @")return false;if(t&&selected(t)!==" + (deep ? "true" : "false") + @"){if(!enabled(t))return false;t.click();}const s=search();if(s&&selected(s)!==" + (webSearch ? "true" : "false") + @"){if(!enabled(s))return false;s.click();}return true;})()";
 
     public static string AttachImage(ImagePayload image) =>
         Composer + @"const p=scope();const input=(p&&p.querySelector('input[type=file]'))||document.querySelector('input[type=file]');if(!input)return 'missing';if(input.files&&input.files.length)return 'occupied';const raw=atob('" + Convert.ToBase64String(image.Png) + @"');const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));const file=new File([bytes],'dafeiyi-" + image.Hash[..Math.Min(12, image.Hash.Length)] + @".png',{type:'image/png'});const transfer=new DataTransfer();transfer.items.add(file);input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));return 'attached';})()";
