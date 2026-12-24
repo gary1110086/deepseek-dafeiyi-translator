@@ -185,4 +185,52 @@ public sealed class CoreTests
         Assert.Equal(bigA, string.Concat(big.Segments.Where(s => s.Op != DiffOp.Insert).Select(s => s.Text)));
         Assert.Equal(bigB, string.Concat(big.Segments.Where(s => s.Op != DiffOp.Delete).Select(s => s.Text)));
     }
+
+    [Fact(DisplayName = "解释策略、Agent 预设归一化、安全参数分词与外链 SSRF 防护")]
+    public void ExplainStrategyAgentPresetsAndTokenizer()
+    {
+        var s = new AppSettings { ExplainStrategy = "unknown", SearchEngine = "invalid" };
+        s.Normalize();
+        Assert.Equal(ExplainStrategy.Fast, s.ExplainStrategy);
+        Assert.Equal("auto", s.SearchEngine);
+        Assert.True(s.Agents.Count >= 3);
+        Assert.Contains(s.Agents, a => a.Id == "builtin-scholar" && a.Kind == AgentKind.BuiltIn);
+
+        // Deep-clone check: mutating clone's agent list must not affect original
+        var copy = s.Clone();
+        copy.Agents[0].Name = "Modified";
+        Assert.NotEqual("Modified", s.Agents[0].Name);
+
+        // Safe argument tokenization without shell injection
+        var args = CommandLineTokenizer.Split(
+            "-p {{prompt}} --model \"gpt 5\" --lang={{lang}}",
+            new Dictionary<string, string> { ["prompt"] = "a & calc | echo \"x\"", ["lang"] = "zh-CN" });
+        Assert.Equal(["-p", "a & calc | echo \"x\"", "--model", "gpt 5", "--lang=zh-CN"], args);
+
+        // External HTTPS + SSRF protection
+        Assert.True(UrlSafetyPolicy.TryValidateExternalHttps("https://arxiv.org/abs/2401.00001", out var safeUri));
+        Assert.Equal("arxiv.org", safeUri!.Host);
+        Assert.False(UrlSafetyPolicy.TryValidateExternalHttps("http://example.com/a", out _));
+        Assert.False(UrlSafetyPolicy.TryValidateExternalHttps("file:///C:/Windows/win.ini", out _));
+        Assert.False(UrlSafetyPolicy.TryValidateExternalHttps("javascript:alert(1)", out _));
+        Assert.False(UrlSafetyPolicy.TryValidateExternalHttps("https://user:pass@example.com/a", out _));
+        Assert.False(UrlSafetyPolicy.TryValidateExternalHttps("https://localhost/admin", out _));
+
+        Assert.True(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("127.0.0.1")));
+        Assert.True(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("10.0.0.1")));
+        Assert.True(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("172.16.5.1")));
+        Assert.True(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("192.168.1.2")));
+        Assert.True(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("169.254.169.254")));
+        Assert.True(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("::1")));
+        Assert.True(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("fe80::1")));
+        Assert.True(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("fc00::1")));
+        Assert.False(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("1.1.1.1")));
+
+        // Structured search-explain prompt & direction metadata
+        var webSet = new AppSettings { ExplainStrategy = ExplainStrategy.Search, TargetLanguage = "zh-CN" };
+        string sys = PromptEngine.BuildSearchExplainSystemPrompt(webSet, "Spin-orbit torque");
+        Assert.Contains("核心结论", sys);
+        Assert.Contains("[1]", sys);
+        Assert.Contains("联网解", LanguageEngine.DirectionMeta(webSet, "Spin-orbit torque", TranslateMode.Explain));
+    }
 }

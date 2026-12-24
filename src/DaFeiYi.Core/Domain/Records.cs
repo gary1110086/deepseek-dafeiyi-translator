@@ -19,6 +19,8 @@ public sealed class CachedResult
     public string CreatedUtc { get; set; } = "";
     public string? UpdatedUtc { get; set; }
     public List<ConversationTurn> Turns { get; set; } = [];
+    public List<SearchSource> Sources { get; set; } = [];
+    public string TraceSummary { get; set; } = "";
 
     public string Transcript(bool englishUi = false)
     {

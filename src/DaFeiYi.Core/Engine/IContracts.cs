@@ -5,11 +5,16 @@ public sealed record AiRequest(
     string InputText,
     string Mode,
     IReadOnlyList<Dictionary<string, string>>? History = null,
-    string TermReference = "");
+    string TermReference = "",
+    Func<string, string>? TermLookup = null);
 
-public enum StreamKind { Content, Reasoning }
+public enum StreamKind { Content, Reasoning, Trace, Source }
 
-public sealed record AiStreamChunk(StreamKind Kind, string Delta);
+public sealed record AiStreamChunk(
+    StreamKind Kind,
+    string Delta,
+    SearchSource? Source = null,
+    AgentTraceEvent? Trace = null);
 
 public interface IAiProvider
 {

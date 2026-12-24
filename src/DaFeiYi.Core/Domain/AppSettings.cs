@@ -4,10 +4,10 @@ namespace DaFeiYi.Core;
 
 public static class AppMeta
 {
-    public const string Version = "3.0.3";
-    public const string ShortVersion = "3.0";
+    public const string Version = "3.1.0";
+    public const string ShortVersion = "3.1";
     public const string ProductName = "大肥译";
-    public const string BuildTag = "dafeiyi-v3.0";
+    public const string BuildTag = "dafeiyi-v3.1";
 }
 
 public sealed record FontPreset(string Id, string Label, string ShortLabel, string FontStack, bool IsSerif);
@@ -191,12 +191,38 @@ public sealed class AppSettings
     public string ExplainPrompt { get; set; } = DefaultExplainPrompt;
     public string PolishPrompt { get; set; } = DefaultPolishPrompt;
 
+    // v3.1 Explain Search & Agent Dispatch
+    public string ExplainStrategy { get; set; } = DaFeiYi.Core.ExplainStrategy.Fast;
+    public string SearchEngine { get; set; } = SearchEngineKind.Auto;
+    public string SearchApiKey { get; set; } = "";
+    public string SearchBaseUrl { get; set; } = "";
+    public bool SearchIncludeAcademic { get; set; } = true;
+    public bool SearchAllowPageRead { get; set; } = true;
+    public string ActiveAgentId { get; set; } = AgentPresets.ScholarId;
+    public List<AgentProfile> Agents { get; set; } = AgentPresets.CreateDefaults();
+
     // Transient runtime state (never serialized)
     public string LastWarning { get; set; } = "";
     public ImagePayload? TransientImage { get; set; }
     public ReadingSnapshot? TransientReading { get; set; }
 
-    public AppSettings Clone() => (AppSettings)MemberwiseClone();
+    public AppSettings Clone()
+    {
+        var copy = (AppSettings)MemberwiseClone();
+        copy.Agents = (Agents ?? []).Select(a => a.Clone()).ToList();
+        return copy;
+    }
+
+    public AgentProfile ResolveActiveAgent(string? overrideId = null)
+    {
+        string target = string.IsNullOrWhiteSpace(overrideId) ? ActiveAgentId : overrideId.Trim();
+        var list = Agents ?? [];
+        var exact = list.FirstOrDefault(a => a.Enabled && string.Equals(a.Id, target, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null) return exact;
+        var anyEnabled = list.FirstOrDefault(a => a.Enabled);
+        if (anyEnabled is not null) return anyEnabled;
+        return AgentPresets.CreateDefaults()[0];
+    }
 
     public void Normalize()
     {
@@ -234,6 +260,33 @@ public sealed class AppSettings
         if (string.IsNullOrWhiteSpace(TranslatePrompt)) TranslatePrompt = DefaultTranslatePrompt;
         if (string.IsNullOrWhiteSpace(ExplainPrompt)) ExplainPrompt = DefaultExplainPrompt;
         if (string.IsNullOrWhiteSpace(PolishPrompt)) PolishPrompt = DefaultPolishPrompt;
+
+        ExplainStrategy = DaFeiYi.Core.ExplainStrategy.Normalize(ExplainStrategy);
+        SearchEngine = SearchEngineKind.Normalize(SearchEngine);
+        SearchApiKey ??= "";
+        SearchBaseUrl = (SearchBaseUrl ?? "").Trim();
+
+        var existing = new Dictionary<string, AgentProfile>(StringComparer.OrdinalIgnoreCase);
+        var ordered = new List<AgentProfile>();
+        foreach (var raw in Agents ?? [])
+        {
+            if (raw is null) continue;
+            var a = raw.Clone();
+            a.Normalize();
+            if (existing.TryAdd(a.Id, a)) ordered.Add(a);
+        }
+        int insertAt = 0;
+        foreach (var preset in AgentPresets.CreateDefaults())
+        {
+            if (!existing.ContainsKey(preset.Id))
+            {
+                ordered.Insert(insertAt++, preset);
+                existing[preset.Id] = preset;
+            }
+        }
+        Agents = ordered;
+        if (!Agents.Any(a => a.Enabled && string.Equals(a.Id, ActiveAgentId, StringComparison.OrdinalIgnoreCase)))
+            ActiveAgentId = Agents.FirstOrDefault(a => a.Enabled)?.Id ?? AgentPresets.ScholarId;
     }
 
     public static string NormalizeKey(string? value, string fallback)
