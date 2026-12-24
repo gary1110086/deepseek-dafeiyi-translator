@@ -4,7 +4,7 @@
 
 **A Native .NET 8 Windows Floating Translator, Academic Reader & Living Whale Companion**
 
-[![Release](https://img.shields.io/badge/Version-v3.0.3-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
+[![Release](https://img.shields.io/badge/Version-v3.1.0-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square)](#quick-start)
 [![Runtime](https://img.shields.io/badge/.NET-8.0%20WPF-512BD4?style=flat-square)](#build--test-from-source)
 [![License](https://img.shields.io/badge/License-MIT-1C8A68?style=flat-square)](LICENSE)
@@ -30,7 +30,26 @@
   </tr>
 </table>
 
-## ✨ What's New in v3.0
+## ✨ What's New in v3.1
+
+### 0. Web-Grounded Explain & Multi-Agent Dispatch (New in v3.1)
+- **3 Explain Strategies in One Click**: Switch between **⚡ Fast Explain**, **🌐 Web-Grounded Explain** (live web + arXiv/OpenAlex academic papers + SSRF-guarded webpage reader), and **🤖 Agent Dispatch** from the card pill, footer upgrade button, or right-clicking **Explain** on the selection capsule.
+- **Zero-Config Search + Native DeepSeek Web Search**: Runs OpenAI/DeepSeek function-calling loops in API mode (with automatic RAG fallback for endpoints without `tools`), supports zero-key web/academic search plus optional DPAPI-encrypted Tavily / Brave / SearXNG, and unlocks native **Web Search** in DeepSeek Website mode.
+- **Built-in Specialists + External CLI / HTTP Agents**: Ships with 3 built-in specialist agents (Scholar Research / Derivation & Math / Code Debugging), auto-detects local CLIs on `PATH` (`codex`, `claude`, `gemini`, `agy`) launched safely via `ArgumentList` + UTF-8 `stdin`, and supports custom OpenAI-compatible HTTP endpoints (e.g., Ollama / Perplexity).
+- **Humane Research Layout**: Collapsible live activity & reasoning drawer, structured TL;DR callout with `[1][2]` citations, and an interactive clickable **Reference Sources** chip shelf preserved in History.
+
+<table>
+  <tr>
+    <td width="47%" align="center">
+      <img src="docs/images/v3.1-explain-ocean.png" alt="v3.1 Web-Grounded Explain with live activity drawer and clickable source chips" />
+      <br /><sub><b>v3.1 Web-Grounded Explain</b> (Activity Drawer · Structured TL;DR · Clickable Citation Chips)</sub>
+    </td>
+    <td width="53%" align="center">
+      <img src="docs/images/v3.1-settings-agent-ocean.png" alt="Settings center Search & Agent orchestration tab" />
+      <br /><sub><b>Search &amp; Agent Hub</b> (Zero-Config Web/Academic Search · Local CLI Auto-Discovery)</sub>
+    </td>
+  </tr>
+</table>
 
 ### 1. Complete Write-Replace Loop: Word-Level Diff + In-Place Replacement
 - **Smart ZH ↔ EN & Original-Language Polish**: Automatically detects source language for two-way translation, or rewrites text in its original language (`Academic / Natural / Concise / Polite`).
@@ -83,7 +102,7 @@ Head pats, token snacks, drag-and-drop feeding, double-click quick compose, and 
 
 ## 🚀 Quick Start
 
-1. Download and extract `DaFeiYi-Windows-x64-v3.0.3.zip` from the [latest release](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest).
+1. Download and extract `DaFeiYi-Windows-x64-v3.1.0.zip` from the [latest release](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest).
 2. Double-click **`大肥译.exe`** to launch directly — toggle **Launch at Windows startup**, **Desktop shortcut**, and **Start Menu shortcut** anytime inside **Settings → Trigger & Companion**.
 3. Open **Settings → Connection & Models** to add your API key or sign in to DeepSeek inside the built-in window. Want to test locally first? Click **Try Selection Demo** in Settings.
 
@@ -99,6 +118,7 @@ Head pats, token snacks, drag-and-drop feeding, double-click quick compose, and 
 | `Ctrl + 1 / 2 / 3` | Switch between Translate / Explain / Polish |
 | `Ctrl + D` | Cycle translation direction (`ZH↔EN / →EN / →ZH`) |
 | `Ctrl + Shift + D` | Toggle inline word-level Diff in Polish mode |
+| `Ctrl + Shift + S` / `Ctrl + Shift + A` | Re-run Explain with Web Search / active Agent |
 | `Ctrl + Enter` | One-click replace original selection (restores clipboard) |
 | `Ctrl + P` / `Ctrl + E` | Pin window / toggle expanded reading view |
 | `Esc` | Dismiss popup or popover |
@@ -125,7 +145,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test.ps1
 
 # Package verified ZIP-ready output with SHA-256 manifest
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 -OutputDirectory .\outputs\release-v3.0.3 -Test
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 -OutputDirectory .\outputs\release-v3.1.0 -Test
 ```
 
 ---

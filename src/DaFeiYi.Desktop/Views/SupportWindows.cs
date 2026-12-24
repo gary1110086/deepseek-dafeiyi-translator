@@ -706,3 +706,197 @@ public sealed class DemoGuideWindow : Window
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }
 }
+
+public sealed class AgentEditorWindow : Window
+{
+    private readonly AgentProfile _draft;
+    private readonly Action<AgentProfile> _onSave;
+    private readonly System.Windows.Controls.ComboBox _kindBox;
+    private readonly WpfTextBox _name, _desc, _cmd, _args, _workDir, _endpoint, _model, _prompt, _timeout;
+    private readonly System.Windows.Controls.PasswordBox _apiKey;
+    private readonly System.Windows.Controls.CheckBox _useStdin;
+    private readonly StackPanel _cliPanel, _httpPanel, _presetsRow;
+    private readonly TextBlock _feedback;
+
+    public AgentEditorWindow(AgentProfile draft, Action<AgentProfile> onSave)
+    {
+        _draft = draft.Clone();
+        _draft.Normalize();
+        _onSave = onSave;
+
+        bool isBuiltIn = _draft.Kind == AgentKind.BuiltIn;
+        Title = isBuiltIn ? $"大肥译 · 编辑专题 Agent（{_draft.Name}）" : "大肥译 · 配置外部 Agent";
+        Width = 520; Height = 610; Topmost = true; ShowInTaskbar = false; WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        var grid = new Grid();
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var head = DialogChrome.Header(isBuiltIn ? $"编辑专题 Agent · {_draft.Name}" : "添加 / 编辑外部 Agent", Close);
+        Grid.SetRow(head, 0); grid.Children.Add(head);
+
+        var form = new StackPanel { Margin = new Thickness(0, 0, 6, 4) };
+
+        _presetsRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+        if (!isBuiltIn)
+        {
+            var pLbl = new TextBlock { Text = "快速模板：", FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+            pLbl.SetResourceReference(TextBlock.ForegroundProperty, "Text.Muted");
+            _presetsRow.Children.Add(pLbl);
+            _presetsRow.Children.Add(PresetBtn("Codex CLI", () => ApplyTemplate(AgentKind.Cli, "Codex CLI", "调用本机 Codex CLI 深度分析", "codex", "exec -", true, "", "")));
+            _presetsRow.Children.Add(PresetBtn("Claude Code", () => ApplyTemplate(AgentKind.Cli, "Claude Code", "调用本机 Claude Code CLI 解释与排障", "claude", "-p --output-format text", true, "", "")));
+            _presetsRow.Children.Add(PresetBtn("Ollama 本地", () => ApplyTemplate(AgentKind.Http, "Ollama 本地模型", "连接本机 Ollama OpenAI 兼容接口", "", "", true, "http://127.0.0.1:11434/v1", "qwen2.5:14b")));
+            form.Children.Add(_presetsRow);
+        }
+
+        _kindBox = new System.Windows.Controls.ComboBox { Margin = new Thickness(0, 0, 0, 10), IsEnabled = !isBuiltIn };
+        _kindBox.ItemsSource = isBuiltIn
+            ? new[] { "内置专题 Agent（复用主模型 + 联网工具链）" }
+            : new[] { "本机 CLI Agent（通过安全参数 / Stdin 调用）", "外部 HTTP Agent（OpenAI 兼容接口）" };
+        _kindBox.SelectedIndex = isBuiltIn ? 0 : (_draft.Kind == AgentKind.Http ? 1 : 0);
+        AddField(form, "Agent 类型", _kindBox);
+
+        _name = Box(_draft.Name, false, "例如：Codex CLI / Perplexity / 论文审稿助手");
+        _desc = Box(_draft.Description, false, "一句话说明它擅长什么（显示在切换菜单中）");
+        AddField(form, "名称", _name);
+        AddField(form, "简短说明", _desc);
+
+        // CLI section
+        _cliPanel = new StackPanel();
+        _cmd = Box(_draft.Command, false, "例如：codex / claude / gemini / agy 或可执行文件绝对路径");
+        _args = Box(_draft.Arguments, false, "安全参数模板（可用 {{prompt}} / {{text}} / {{lang}}），例如：exec -");
+        _useStdin = new System.Windows.Controls.CheckBox { Content = "通过 UTF-8 标准输入（stdin）投递内容（推荐，支持长文本与多行公式）", IsChecked = _draft.UseStdin, Margin = new Thickness(0, 0, 0, 10) };
+        _workDir = Box(_draft.WorkingDirectory, false, "工作目录（可选，留空使用当前目录）");
+        AddField(_cliPanel, "可执行命令", _cmd);
+        AddField(_cliPanel, "参数模板（不经 cmd /c 拼接，防注入）", _args);
+        _cliPanel.Children.Add(_useStdin);
+        AddField(_cliPanel, "工作目录（可选）", _workDir);
+        form.Children.Add(_cliPanel);
+
+        // HTTP section
+        _httpPanel = new StackPanel();
+        _endpoint = Box(_draft.Endpoint, false, "https://api.example.com/v1 或 http://127.0.0.1:11434/v1");
+        _model = Box(_draft.Model, false, "例如：sonar-pro / deepseek-reasoner / qwen2.5:14b");
+        _apiKey = new System.Windows.Controls.PasswordBox { Password = _draft.ApiKey, Margin = new Thickness(0, 0, 0, 10) };
+        AddField(_httpPanel, "接口地址（HTTPS 或本机 localhost）", _endpoint);
+        AddField(_httpPanel, "模型名称", _model);
+        AddField(_httpPanel, "API Key（Windows DPAPI 本机加密；本机 Ollama 可留空）", _apiKey);
+        form.Children.Add(_httpPanel);
+
+        _prompt = Box(_draft.SystemPrompt, true, "可选：设定该 Agent 的专属角色与输出排版要求");
+        _prompt.Height = 76;
+        AddField(form, "专属提示词（可选）", _prompt);
+
+        _timeout = Box(_draft.TimeoutSeconds.ToString(), false, "15 – 300 秒");
+        _timeout.Width = 120;
+        _timeout.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+        AddField(form, "超时时间（秒）", _timeout);
+
+        var scroll = new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        Grid.SetRow(scroll, 1); grid.Children.Add(scroll);
+
+        var foot = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var btnSave = new WpfButton { Content = "保存 Agent", Style = (Style)System.Windows.Application.Current.FindResource("PrimaryButton"), Padding = new Thickness(16, 7, 16, 7) };
+        btnSave.Click += (_, _) => Save();
+        var btnCancel = new WpfButton { Content = "取消", Margin = new Thickness(0, 0, 8, 0) };
+        btnCancel.Click += (_, _) => Close();
+        DockPanel.SetDock(btnSave, Dock.Right);
+        DockPanel.SetDock(btnCancel, Dock.Right);
+        _feedback = new TextBlock { Text = "所有配置与密钥仅保存在本机", FontSize = 11, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        _feedback.SetResourceReference(TextBlock.ForegroundProperty, "Text.Muted");
+        foot.Children.Add(btnSave); foot.Children.Add(btnCancel); foot.Children.Add(_feedback);
+        Grid.SetRow(foot, 2); grid.Children.Add(foot);
+
+        DialogChrome.Wrap(this, grid, 16);
+        _kindBox.SelectionChanged += (_, _) => SyncPanels();
+        SyncPanels();
+        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+    }
+
+    private WpfButton PresetBtn(string text, Action onClick)
+    {
+        var b = new WpfButton { Content = text, Style = (Style)System.Windows.Application.Current.FindResource("MiniChipButton"), Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 0) };
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    private void ApplyTemplate(string kind, string name, string desc, string cmd, string args, bool stdin, string ep, string model)
+    {
+        _kindBox.SelectedIndex = kind == AgentKind.Http ? 1 : 0;
+        _name.Text = name;
+        _desc.Text = desc;
+        _cmd.Text = cmd;
+        _args.Text = args;
+        _useStdin.IsChecked = stdin;
+        _endpoint.Text = ep;
+        _model.Text = model;
+        if (string.IsNullOrWhiteSpace(_prompt.Text))
+            _prompt.Text = "请先用 `> **核心结论**：...` 一句话总结，再用清晰的要点与规范 LaTeX 解释关键原理。";
+        SyncPanels();
+    }
+
+    private void SyncPanels()
+    {
+        bool isBuiltIn = _draft.Kind == AgentKind.BuiltIn;
+        bool isHttp = !isBuiltIn && _kindBox.SelectedIndex == 1;
+        bool isCli = !isBuiltIn && !isHttp;
+        _cliPanel.Visibility = isCli ? Visibility.Visible : Visibility.Collapsed;
+        _httpPanel.Visibility = isHttp ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static WpfTextBox Box(string? text, bool multi, string placeholder) =>
+        new() { Text = text ?? "", Tag = placeholder, AcceptsReturn = multi, TextWrapping = multi ? TextWrapping.Wrap : TextWrapping.NoWrap, VerticalScrollBarVisibility = multi ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden, Margin = new Thickness(0, 0, 0, 9) };
+
+    private static void AddField(StackPanel sp, string label, UIElement field)
+    {
+        var l = new TextBlock { Text = label, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
+        l.SetResourceReference(TextBlock.ForegroundProperty, "Text.Primary");
+        sp.Children.Add(l); sp.Children.Add(field);
+    }
+
+    private void Save()
+    {
+        try
+        {
+            var next = _draft.Clone();
+            if (next.Kind != AgentKind.BuiltIn)
+                next.Kind = _kindBox.SelectedIndex == 1 ? AgentKind.Http : AgentKind.Cli;
+            next.Name = _name.Text.Trim();
+            next.Description = _desc.Text.Trim();
+            next.SystemPrompt = _prompt.Text.Trim();
+            next.TimeoutSeconds = int.TryParse(_timeout.Text.Trim(), out int sec) ? sec : 90;
+
+            if (string.IsNullOrWhiteSpace(next.Name))
+                throw new ArgumentException("请填写 Agent 名称。");
+
+            if (next.Kind == AgentKind.Cli)
+            {
+                next.Command = _cmd.Text.Trim();
+                next.Arguments = _args.Text.Trim();
+                next.UseStdin = _useStdin.IsChecked == true;
+                next.WorkingDirectory = _workDir.Text.Trim();
+                if (string.IsNullOrWhiteSpace(next.Command))
+                    throw new ArgumentException("请填写本机 CLI 可执行命令（例如 codex / claude）。");
+            }
+            else if (next.Kind == AgentKind.Http)
+            {
+                next.Endpoint = _endpoint.Text.Trim();
+                next.Model = _model.Text.Trim();
+                next.ApiKey = _apiKey.Password.Trim();
+                PromptEngine.ValidateEndpoint(next.Endpoint);
+                if (string.IsNullOrWhiteSpace(next.Model))
+                    throw new ArgumentException("请填写外部 HTTP Agent 使用的模型名称。");
+            }
+
+            next.Normalize();
+            _onSave(next);
+            Close();
+        }
+        catch (Exception ex)
+        {
+            _feedback.Text = ex.Message;
+            _feedback.Foreground = ThemeManager.Brush("Status.Danger");
+        }
+    }
+}

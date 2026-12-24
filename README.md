@@ -4,7 +4,7 @@
 
 **专为论文精读与双语协作打造的 Windows 原生 .NET 8 悬浮翻译、润色与桌面肥鱼插件**
 
-[![Release](https://img.shields.io/badge/Version-v3.0.3-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
+[![Release](https://img.shields.io/badge/Version-v3.1.0-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square)](#开始使用)
 [![Runtime](https://img.shields.io/badge/.NET-8.0%20WPF-512BD4?style=flat-square)](#从源码构建与测试)
 [![License](https://img.shields.io/badge/License-MIT-1C8A68?style=flat-square)](LICENSE)
@@ -30,7 +30,26 @@
   </tr>
 </table>
 
-## ✨ v3.0 核心亮点
+## ✨ v3.1 核心亮点
+
+### 0. 「解」模式联网查证 & 多 Agent 调度（v3.1 新特性）
+- **三档策略无缝切换**：浮窗顶栏胶囊与划词小胶囊右键「解」一键切 **⚡ 速解**（秒回纯解释）/ **🌐 联网解**（实时网页 + arXiv / OpenAlex 学术论文查证 + 网页正文精读）/ **🤖 派发 Agent**；速解完成后底部还有一键 **「🌐 联网查证」** 快捷升级按钮。
+- **零配置检索 + 官网原生联网解锁**：API 模式下支持 DeepSeek Function Calling 多步检索（不支持 `tools` 的接口自动降级为 RAG 注入），开箱即用零 Key 网页与学术检索，也支持在设置中选配 Tavily / Brave / SearXNG（密钥经 DPAPI 加密）；DeepSeek 官网账号模式下自动联动网页原生的「联网搜索」。
+- **内置专题 + 外部 CLI / HTTP Agent 调度**：内置「学术文献调研 / 原理公式推导 / 代码报错排障」三大专题 Agent；支持一键探测本机 `PATH` 中的 `codex / claude / gemini / agy` CLI（采用安全 `ArgumentList` + UTF-8 `stdin` 投递，杜绝 Shell 注入）或接入 Ollama / OpenAI 兼容外部 HTTP Agent。
+- **高可读性学术排版**：顶部可折叠「执行轨迹与思考抽屉」实时展示每一步检索/调度并在正文输出时自动收起；首段结构化「核心结论」引文块配合 `[1][2]` 编号标注，底部展示**可点击参考来源芯片条**（单击浏览器打开，右键复制链接或 Markdown 引用，并随历史记录完整留存）。
+
+<table>
+  <tr>
+    <td width="47%" align="center">
+      <img src="docs/images/v3.1-explain-ocean.png" alt="v3.1 联网解 · 执行轨迹抽屉 · 核心结论卡片 · 可点击参考来源芯片" />
+      <br /><sub><b>v3.1 联网解 & 来源芯片</b>（执行轨迹折叠 · <code>[1][2]</code> 引用 · 单击直达论文与网页）</sub>
+    </td>
+    <td width="53%" align="center">
+      <img src="docs/images/v3.1-settings-agent-ocean.png" alt="设置中心新增「搜索与 Agent」页" />
+      <br /><sub><b>搜索与 Agent 调度中心</b>（零配置网页/学术检索 · 一键探测本机 CLI Agent）</sub>
+    </td>
+  </tr>
+</table>
 
 ### 1. 写译闭环：润色逐词对照 + 一键回写替换
 - **中↔英智能互译 & 原语言润色**：自动识别划词语言双向互译，或按 `学术专业 / 自然流畅 / 简洁精炼 / 礼貌得体` 四种风格就地优化表达（保持原语言不跑偏）。
@@ -89,7 +108,7 @@
 
 ## 🚀 开始使用
 
-1. 前往 [Releases](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest) 下载 `DaFeiYi-Windows-x64-v3.0.3.zip` 并完整解压。
+1. 前往 [Releases](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest) 下载 `DaFeiYi-Windows-x64-v3.1.0.zip` 并完整解压。
 2. 直接双击 **`大肥译.exe`** 启动——**开机自启、桌面快捷方式、开始菜单入口**全部内置在 **「设置 → 触发与陪伴」** 中一键开关，告别繁琐脚本。
 3. 打开 **设置 → 连接与模型**，填写自己的 API Key 或使用应用内 DeepSeek 官网登录；想先零配置体验可点击左下角 **「体验划词示例」**。
 
@@ -105,6 +124,7 @@
 | `Ctrl + 1 / 2 / 3` | 浮窗内秒切 `译 / 解 / 润` 模式 |
 | `Ctrl + D` | 快速循环切换翻译方向（`中↔英 / →英 / →中`） |
 | `Ctrl + Shift + D` | 润色模式下开关「逐词 Diff 对比」 |
+| `Ctrl + Shift + S` / `Ctrl + Shift + A` | 浮窗内一键切换「联网解」/「派发 Agent」重跑当前解释 |
 | `Ctrl + Enter` | 一键回写替换原窗口选区（自动还原原剪贴板） |
 | `Ctrl + P` / `Ctrl + E` | 固定浮窗 / 切换紧凑与沉浸展开视图 |
 | `Ctrl + S` / `Ctrl + Shift + C` | 收藏术语 / 复制双语 |
@@ -137,7 +157,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test.ps1
 
 # 生成带 SHA-256 清单的发布包
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 -OutputDirectory .\outputs\release-v3.0.3 -Test
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 -OutputDirectory .\outputs\release-v3.1.0 -Test
 ```
 
 ---

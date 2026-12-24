@@ -143,6 +143,11 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
             var mathDoc = AcademicMarkdownRenderer.Render("公式 $E=mc^2$ 与\n\n$$\\tau = \\mathbf{m} \\times \\mathbf{B}$$", 380, s, l => copied = l);
             Assert.True(mathDoc.Blocks.Count >= 2);
             Assert.Null(copied); // callback registered without premature invocation
+
+            // Consecutive inline citation markers like [1][2] must never lose their opening '[' bracket
+            var citeDoc = AcademicMarkdownRenderer.Render("> **核心结论**：确定性翻转 [1][2]。", 380, s);
+            string plain = new System.Windows.Documents.TextRange(citeDoc.ContentStart, citeDoc.ContentEnd).Text;
+            Assert.Contains("[1][2]", plain);
         }
     });
 
@@ -182,6 +187,43 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
         finally
         {
             win.Close();
+            try { Registry.CurrentUser.DeleteSubKeyTree(regPath, false); } catch { }
+        }
+    });
+
+    [Fact(DisplayName = "设置中心「搜索与 Agent」页与 Agent 编辑弹窗在明暗主题下对比度正常且实时保存")]
+    public void SettingsAgentTabAndEditorDarkContrast() => wpf.Run(() =>
+    {
+        using var scope = new TempScope();
+        string fakeExe = scope.File("大肥译.exe");
+        File.WriteAllText(fakeExe, "stub");
+        string regPath = @"Software\DaFeiYi_Test_" + Guid.NewGuid().ToString("N");
+        var sys = new WindowsIntegration(regPath, scope.File("Desktop"), scope.File("StartMenu"), scope.File("LegacyStartup"), () => fakeExe);
+
+        var initial = new AppSettings { UiTheme = "ink", AutoCheckUpdates = false };
+        initial.Normalize();
+        AppSettings? applied = null;
+
+        ThemeManager.Apply(Application.Current!, "ink");
+        var win = WpfTestHost.Offscreen(new SettingsWindow(initial, next => applied = next, sys));
+        var editor = WpfTestHost.Offscreen(new AgentEditorWindow(new AgentProfile { Kind = AgentKind.Cli, Name = "Codex CLI", Command = "codex", Arguments = "exec -" }, _ => { }));
+        try
+        {
+            win.SelectAgentTab();
+            Assert.True(win.AgentTabVisible);
+            Assert.True(win.ApplyNow());
+            Assert.NotNull(applied);
+            Assert.True(applied!.Agents.Count >= 3);
+
+            var editorFg = Assert.IsType<System.Windows.Media.SolidColorBrush>(editor.Foreground);
+            Assert.True(editorFg.Color.R > 200 && editorFg.Color.G > 200 && editorFg.Color.B > 200,
+                $"墨夜深色主题下 Agent 编辑弹窗文字应继承浅色前景色，实际为 {editorFg.Color}");
+        }
+        finally
+        {
+            editor.Close();
+            win.Close();
+            ThemeManager.Apply(Application.Current!, "ocean");
             try { Registry.CurrentUser.DeleteSubKeyTree(regPath, false); } catch { }
         }
     });

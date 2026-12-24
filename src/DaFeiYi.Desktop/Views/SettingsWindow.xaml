@@ -56,6 +56,7 @@
 
                         <Button x:Name="NavRead" Content="阅读与外观" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Margin="0,0,0,4" Click="OnNavRead" />
                         <Button x:Name="NavConn" Content="连接与模型" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Margin="0,0,0,4" Click="OnNavConn" />
+                        <Button x:Name="NavAgent" Content="搜索与 Agent" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Margin="0,0,0,4" Click="OnNavAgent" />
                         <Button x:Name="NavTrig" Content="触发与陪伴" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Click="OnNavTrig" />
                     </StackPanel>
 
@@ -377,7 +378,84 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- Group 3: Trigger & Companion -->
+                <!-- Group 3: Web Search & Agent Orchestration -->
+                <ScrollViewer x:Name="PageAgent" Grid.Row="1" Margin="20,0,14,0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,4,6,14">
+                        <TextBlock Text="默认「解」模式策略（点击实时切换，阅读浮窗也可随时单次切换）" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,7" />
+                        <UniformGrid Columns="3" Margin="0,0,0,14">
+                            <Border x:Name="CardExpFast" Margin="0,0,5,0" Padding="10,9" CornerRadius="11" Cursor="Hand"
+                                    Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5"
+                                    MouseLeftButtonUp="OnExpFast">
+                                <StackPanel>
+                                    <TextBlock Text="⚡ 速解" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="纯模型直出 · 秒回" FontSize="10" Foreground="{DynamicResource Text.Muted}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="CardExpSearch" Margin="2.5,0" Padding="10,9" CornerRadius="11" Cursor="Hand"
+                                    Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5"
+                                    MouseLeftButtonUp="OnExpSearch">
+                                <StackPanel>
+                                    <TextBlock Text="🌐 联网解" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="网页 + 学术论文查证" FontSize="10" Foreground="{DynamicResource Text.Muted}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="CardExpAgent" Margin="5,0,0,0" Padding="10,9" CornerRadius="11" Cursor="Hand"
+                                    Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5"
+                                    MouseLeftButtonUp="OnExpAgent">
+                                <StackPanel>
+                                    <TextBlock Text="🤖 派发 Agent" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="交由专题或外部 Agent" FontSize="10" Foreground="{DynamicResource Text.Muted}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <TextBlock Text="网页与学术搜索引擎" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,7" />
+                        <Border Padding="12,11" CornerRadius="11" Margin="0,0,0,14"
+                                Background="{DynamicResource Surface.Subtle}"
+                                BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="检索源" FontSize="11.5" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="CmbSearchEngine" Margin="0,0,0,9" SelectionChanged="OnSearchEngineChanged" />
+
+                                <StackPanel x:Name="PanelSearchKey" Visibility="Collapsed" Margin="0,0,0,9">
+                                    <TextBlock Text="搜索 API Key（Windows DPAPI 本机加密）" FontSize="11.5" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,4" />
+                                    <PasswordBox x:Name="PwdSearchApiKey" />
+                                </StackPanel>
+
+                                <StackPanel x:Name="PanelSearchUrl" Visibility="Collapsed" Margin="0,0,0,9">
+                                    <TextBlock Text="SearXNG 实例地址（HTTPS 或本机 localhost）" FontSize="11.5" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,0,4" />
+                                    <TextBox x:Name="TxtSearchBaseUrl" Tag="https://searx.example.com 或 http://127.0.0.1:8888" />
+                                </StackPanel>
+
+                                <CheckBox x:Name="ChkSearchAcademic" Content="同时检索学术论文（arXiv / OpenAlex，免 Key 零配置）" Margin="0,0,0,6" />
+                                <CheckBox x:Name="ChkSearchPageRead" Content="允许模型自动精读高相关公开网页正文（内置 SSRF 安全防护）" Margin="0,0,0,10" />
+
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="BtnTestSearch" Content="测试联网搜索" Padding="12,5" Click="OnTestSearch" />
+                                    <TextBlock Text="官网账号模式开启「联网解」时将自动联动官网原生联网搜索" FontSize="10.5"
+                                               Foreground="{DynamicResource Text.Muted}" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <DockPanel Margin="0,0,0,8">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnDetectCli" Content="探测本机 CLI" Padding="10,4.5" Margin="0,0,6,0" FontSize="11.5"
+                                        ToolTip="自动扫描系统 PATH 中已安装的 codex / claude / gemini / agy" Click="OnDetectCliAgents" />
+                                <Button x:Name="BtnAddAgent" Content="＋ 添加 Agent" Style="{StaticResource PrimaryButton}" Padding="11,4.5" FontSize="11.5" Click="OnAddAgent" />
+                            </StackPanel>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                                <TextBlock Text="Agent 调度列表" FontSize="12" FontWeight="SemiBold" />
+                                <TextBlock Text="内置专题开箱即用，支持接入本机 CLI 与外部接口" FontSize="10.5"
+                                           Foreground="{DynamicResource Text.Muted}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <StackPanel x:Name="AgentCardsPanel" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Group 4: Trigger & Companion -->
                 <ScrollViewer x:Name="PageTrig" Grid.Row="1" Margin="20,0,14,0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,4,6,14">
                         <TextBlock Text="划词工作模式" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,8" />

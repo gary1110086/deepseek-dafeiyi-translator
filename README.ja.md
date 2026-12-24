@@ -4,7 +4,7 @@
 
 **論文精読・バイリンガル執筆・デスクトップのクジラ相棒を備えた Windows ネイティブ .NET 8 翻訳プラグイン**
 
-[![Release](https://img.shields.io/badge/Version-v3.0.3-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
+[![Release](https://img.shields.io/badge/Version-v3.1.0-157FA4?style=flat-square)](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square)](#使い始める)
 [![Runtime](https://img.shields.io/badge/.NET-8.0%20WPF-512BD4?style=flat-square)](#ソースからビルドテスト)
 [![License](https://img.shields.io/badge/License-MIT-1C8A68?style=flat-square)](LICENSE)
@@ -30,8 +30,9 @@
   </tr>
 </table>
 
-## ✨ v3.0 の主な新機能
+## ✨ v3.1 の主な新機能
 
+0. **「解説」モードの Web 検索連携 & マルチ Agent 呼び出し（v3.1 新機能）**：**速解 / Web 検索解説 / Agent 連携**をワンクリック切替。API モードではゼロ設定の Web + arXiv / OpenAlex 論文検索（Tavily / Brave / SearXNG も任意対応）をツール呼び出しで自動実行し、DeepSeek Web モードではネイティブ Web 検索を自動有効化。内蔵専門 Agent に加え、`codex` / `claude` / `gemini` などのローカル CLI や外部 HTTP Agent も安全に連携でき、実行トレースとクリック可能な出典チップを美しく表示します。
 1. **推敲インライン Diff & ワンクリック置換**：推敲モードで `Ctrl+Shift+D`（または「对比」）を押すと削除・追加箇所を分かりやすくハイライト。`Ctrl+Enter` で元のエディタへそのまま書き戻し、元のクリップボード内容も自動で復元します。
 2. **論文精読 3 点セット**：PDF の不自然な改行・ハイフン分割を自動修復（コード・箇条書き・段落は保護）、レンダリング済み数式のクリックで LaTeX ソースをコピー、API / Web 双方の思考ストリームをリアルタイム表示し回答開始時に自動で折りたたみます。
 3. **デスクトップのクジラが入力口に**：画像・スクリーンショット・テキストをクジラへ直接ドラッグ＆ドロップして即解析。クジラをダブルクリックすると、文字選択なしですぐ翻訳・推敲できるクイック入力が開きます。
@@ -41,7 +42,7 @@
 
 ## 🚀 使い始める
 
-1. [最新リリース](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)から `DaFeiYi-Windows-x64-v3.0.3.zip` をダウンロードして展開します。
+1. [最新リリース](https://github.com/gary1110086/deepseek-dafeiyi-translator/releases/latest)から `DaFeiYi-Windows-x64-v3.1.0.zip` をダウンロードして展開します。
 2. **大肥译.exe** を直接ダブルクリックして起動します。**Windows 起動時の自動起動・デスクトップショートカット・スタートメニュー登録**はすべて **設定 → 触发与陪伴** からワンクリックで切り替えられます。
 3. **設定 → 接続とモデル**で API キーを入力するか、アプリ内ウィンドウから DeepSeek Web アカウントにログインしてください。
 
@@ -52,7 +53,7 @@
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 -OutputDirectory .\outputs\release-v3.0.0 -Test
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 -OutputDirectory .\outputs\release-v3.1.0 -Test
 ```
 
 ## 📄 ライセンスと謝辞

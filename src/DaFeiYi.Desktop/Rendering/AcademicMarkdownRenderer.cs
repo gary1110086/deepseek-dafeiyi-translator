@@ -309,11 +309,13 @@ public static class AcademicMarkdownRenderer
                 {
                     BorderBrush = ThemeManager.Brush("Accent.Primary"),
                     BorderThickness = new Thickness(3, 0, 0, 0),
-                    Padding = new Thickness(12, 8, 10, 4),
+                    Padding = new Thickness(12, 9, 12, 9),
                     Margin = new Thickness(0, 2, 0, 12),
                     Background = ThemeManager.Brush("Reasoning.Surface")
                 };
                 AddBlocks(sec.Blocks, quote, width - 28, fontSize, lineHeight, onFormulaClick);
+                if (sec.Blocks.LastBlock is { } lastQ)
+                    lastQ.Margin = new Thickness(lastQ.Margin.Left, lastQ.Margin.Top, lastQ.Margin.Right, 0);
                 target.Add(sec);
                 continue;
             }
@@ -402,7 +404,7 @@ public static class AcademicMarkdownRenderer
         for (var inline = only ?? container.FirstChild; inline is not null; inline = only is null ? inline.NextSibling : null)
         {
             if (inline is MM.MathInline math) { AddInlineMath(target, math.Content.ToString(), width, fontSize, onFormulaClick, math.Delimiter == '\\' ? @"\(" : "$", math.Delimiter == '\\' ? @"\)" : "$"); continue; }
-            if (inline is MI.LiteralInline lit) { target.Add(new Run(lit.Content.ToString())); continue; }
+            if (inline is MI.LiteralInline lit) { AddTextWithCitations(target, lit.Content.ToString(), fontSize); continue; }
             if (inline is MI.CodeInline code) { target.Add(new Run(" " + code.Content + " ") { FontFamily = MonoFont, FontSize = Math.Max(11, fontSize - 1.5), Background = ThemeManager.Brush("Surface.Subtle") }); continue; }
             if (inline is MI.EmphasisInline emp)
             {
@@ -428,8 +430,54 @@ public static class AcademicMarkdownRenderer
                 continue;
             }
             if (inline is MI.AutolinkInline auto) { target.Add(new Run(auto.Url)); continue; }
+            if (inline is MI.DelimiterInline delim)
+            {
+                string rawDelim = ExtractDelimiterText(delim);
+                if (Regex.IsMatch(rawDelim, @"^\[\d{1,2}\]$"))
+                {
+                    target.Add(MakeCitationRun(rawDelim, fontSize));
+                }
+                else
+                {
+                    AddTextWithCitations(target, delim.ToLiteral(), fontSize);
+                    AddInlines(target, delim, width, fontSize, onFormulaClick);
+                }
+                continue;
+            }
             if (inline is MI.ContainerInline nested) AddInlines(target, nested, width, fontSize, onFormulaClick);
         }
+    }
+
+    private static string ExtractDelimiterText(MI.DelimiterInline delim)
+    {
+        var sb = new System.Text.StringBuilder(delim.ToLiteral());
+        for (var child = delim.FirstChild; child is not null; child = child.NextSibling)
+        {
+            if (child is MI.LiteralInline lit) sb.Append(lit.Content.ToString());
+            else return "";
+        }
+        return sb.ToString();
+    }
+
+    private static Run MakeCitationRun(string text, double fontSize) => new(text)
+    {
+        FontFamily = SansFont,
+        FontSize = Math.Max(10.5, fontSize - 2.5),
+        FontWeight = FontWeights.SemiBold,
+        Foreground = ThemeManager.Brush("Accent.Primary")
+    };
+
+    private static void AddTextWithCitations(InlineCollection target, string text, double fontSize)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        int at = 0;
+        foreach (Match m in Regex.Matches(text, @"\[\d{1,2}\]"))
+        {
+            if (m.Index > at) target.Add(new Run(text[at..m.Index]));
+            target.Add(MakeCitationRun(m.Value, fontSize));
+            at = m.Index + m.Length;
+        }
+        if (at < text.Length) target.Add(new Run(text[at..]));
     }
 
     private static DrawingImage RenderFormula(string latex, bool display, double fontSize)

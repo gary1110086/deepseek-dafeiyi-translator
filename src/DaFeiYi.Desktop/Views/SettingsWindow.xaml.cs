@@ -27,9 +27,14 @@ public partial class SettingsWindow : Window
     private readonly DispatcherTimer _debounce;
     private string _selectedTheme;
     private string _selectedArtStyle;
+    private string _selectedExplainStrategy;
+    private string _activeAgentId;
+    private List<AgentProfile> _agents;
     private string _releaseUrl = ReleaseChecker.ReleasesPage;
     private ReleaseCheckResult? _lastReleaseResult;
     private bool _busy, _checkingUpdate, _initializing = true, _pendingTextApply;
+
+    public bool AgentTabVisible => PageAgent.Visibility == Visibility.Visible;
 
     public SettingsWindow(AppSettings current, Action<AppSettings> onApply, WindowsIntegration? integration = null)
     {
@@ -40,6 +45,9 @@ public partial class SettingsWindow : Window
         _sysIntegration = integration ?? WindowsIntegration.Default;
         _selectedTheme = _current.UiTheme;
         _selectedArtStyle = !_current.PaperWatermark ? "none" : _current.BackgroundTheme;
+        _selectedExplainStrategy = _current.ExplainStrategy;
+        _activeAgentId = _current.ActiveAgentId;
+        _agents = _current.Agents.Select(a => a.Clone()).ToList();
 
         _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _debounce.Tick += (_, _) =>
@@ -64,6 +72,9 @@ public partial class SettingsWindow : Window
         SelectTab("read");
         UpdateThemeCards();
         UpdateArtCards();
+        UpdateExplainStrategyCards();
+        UpdateSearchPanels();
+        RebuildAgentCards();
         UpdateTypographyPreview();
         UpdateServicePanels();
 
@@ -117,6 +128,25 @@ public partial class SettingsWindow : Window
         CmbVisionModel.Text = _current.VisionModel;
         ChkThinking.IsChecked = _current.Thinking;
 
+        CmbSearchEngine.ItemsSource = new[]
+        {
+            SearchEngineKind.DisplayName(SearchEngineKind.Auto),
+            SearchEngineKind.DisplayName(SearchEngineKind.Tavily),
+            SearchEngineKind.DisplayName(SearchEngineKind.Brave),
+            SearchEngineKind.DisplayName(SearchEngineKind.Searxng)
+        };
+        CmbSearchEngine.SelectedIndex = _current.SearchEngine switch
+        {
+            SearchEngineKind.Tavily => 1,
+            SearchEngineKind.Brave => 2,
+            SearchEngineKind.Searxng => 3,
+            _ => 0
+        };
+        PwdSearchApiKey.Password = _current.SearchApiKey;
+        TxtSearchBaseUrl.Text = _current.SearchBaseUrl;
+        ChkSearchAcademic.IsChecked = _current.SearchIncludeAcademic;
+        ChkSearchPageRead.IsChecked = _current.SearchAllowPageRead;
+
         RadBtn.IsChecked = _current.Mode == "button";
         RadAuto.IsChecked = _current.Mode == "auto";
         RadClip.IsChecked = _current.Mode == "clipboard";
@@ -153,6 +183,8 @@ public partial class SettingsWindow : Window
         ChkTerms.Click += (_, _) => ApplyNow();
         ChkHealPdf.Click += (_, _) => ApplyNow();
         ChkThinking.Click += (_, _) => ApplyNow();
+        ChkSearchAcademic.Click += (_, _) => ApplyNow();
+        ChkSearchPageRead.Click += (_, _) => ApplyNow();
 
         RadBtn.Checked += (_, _) => ApplyNow();
         RadAuto.Checked += (_, _) => ApplyNow();
@@ -198,6 +230,7 @@ public partial class SettingsWindow : Window
             tb.LostFocus += (_, _) => FlushPending();
         }
         WireText(TxtBaseUrl);
+        WireText(TxtSearchBaseUrl);
         WireText(TxtCopyApps);
         WireText(TxtTranslatePrompt);
         WireText(TxtExplainPrompt);
@@ -205,6 +238,8 @@ public partial class SettingsWindow : Window
 
         PwdApiKey.PasswordChanged += (_, _) => ScheduleApply();
         PwdApiKey.LostFocus += (_, _) => FlushPending();
+        PwdSearchApiKey.PasswordChanged += (_, _) => ScheduleApply();
+        PwdSearchApiKey.LostFocus += (_, _) => FlushPending();
 
         CmbModel.SelectionChanged += (_, _) => ScheduleApply();
         CmbModel.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => ScheduleApply()));
@@ -313,6 +348,7 @@ public partial class SettingsWindow : Window
     {
         PageRead.Visibility = tab == "read" ? Visibility.Visible : Visibility.Collapsed;
         PageConn.Visibility = tab == "conn" ? Visibility.Visible : Visibility.Collapsed;
+        PageAgent.Visibility = tab == "agent" ? Visibility.Visible : Visibility.Collapsed;
         PageTrig.Visibility = tab == "trig" ? Visibility.Visible : Visibility.Collapsed;
 
         void StyleNav(System.Windows.Controls.Button b, bool on)
@@ -323,11 +359,13 @@ public partial class SettingsWindow : Window
         }
         StyleNav(NavRead, tab == "read");
         StyleNav(NavConn, tab == "conn");
+        StyleNav(NavAgent, tab == "agent");
         StyleNav(NavTrig, tab == "trig");
 
         (PageTitle.Text, PageSubtitle.Text) = tab switch
         {
             "conn" => ("连接与模型", "DeepSeek API 或应用内官网账号，修改即生效"),
+            "agent" => ("搜索与 Agent", "配置「解」模式联网查证引擎、专题与本机 CLI / HTTP Agent 调度"),
             "trig" => ("触发与陪伴", "划词方式、全局快捷键与桌面肥鱼，修改即生效"),
             _ => ("阅读与外观", "大肥鱼专属皮肤、自由字体排印与实时效果预览")
         };
@@ -357,6 +395,8 @@ public partial class SettingsWindow : Window
         if (WpfApplication.Current is not null) ThemeManager.Apply(WpfApplication.Current, pref);
         UpdateThemeCards();
         UpdateArtCards();
+        UpdateExplainStrategyCards();
+        RebuildAgentCards();
         UpdateTypographyPreview();
         if (_lastReleaseResult is not null) ApplyReleaseResult(_lastReleaseResult);
         SelectTab("read");
@@ -399,6 +439,23 @@ public partial class SettingsWindow : Window
         s.VisionModel = string.IsNullOrWhiteSpace(CmbVisionModel.Text) ? "deepseek-flash" : CmbVisionModel.Text.Trim();
         s.Thinking = ChkThinking.IsChecked == true;
 
+        s.ExplainStrategy = _selectedExplainStrategy;
+        s.SearchEngine = CmbSearchEngine.SelectedIndex switch
+        {
+            1 => SearchEngineKind.Tavily,
+            2 => SearchEngineKind.Brave,
+            3 => SearchEngineKind.Searxng,
+            _ => SearchEngineKind.Auto
+        };
+        s.SearchApiKey = PwdSearchApiKey.Password.Trim();
+        s.SearchBaseUrl = TxtSearchBaseUrl.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(s.SearchBaseUrl))
+            DaFeiYi.Storage.SettingsStore.ValidateBaseUrl(s.SearchBaseUrl);
+        s.SearchIncludeAcademic = ChkSearchAcademic.IsChecked == true;
+        s.SearchAllowPageRead = ChkSearchPageRead.IsChecked == true;
+        s.ActiveAgentId = _activeAgentId;
+        s.Agents = _agents.Select(a => a.Clone()).ToList();
+
         s.Mode = RadComp.IsChecked == true ? "companion" : RadClip.IsChecked == true ? "clipboard" : RadAuto.IsChecked == true ? "auto" : "button";
         s.AutoDelay = (int)SldDelay.Value;
         s.SelectionKey = Convert.ToString(CmbKeySel.SelectedItem) ?? "D";
@@ -424,9 +481,252 @@ public partial class SettingsWindow : Window
 
     private void OnNavRead(object sender, RoutedEventArgs e) => SelectTab("read");
     private void OnNavConn(object sender, RoutedEventArgs e) => SelectTab("conn");
+    private void OnNavAgent(object sender, RoutedEventArgs e) => SelectTab("agent");
     private void OnNavTrig(object sender, RoutedEventArgs e) => SelectTab("trig");
 
+    public void SelectAgentTab() => SelectTab("agent");
     public void SelectTriggerTab() => SelectTab("trig");
+
+    private void OnExpFast(object sender, MouseButtonEventArgs e) => SelectExplainStrategy(ExplainStrategy.Fast);
+    private void OnExpSearch(object sender, MouseButtonEventArgs e) => SelectExplainStrategy(ExplainStrategy.Search);
+    private void OnExpAgent(object sender, MouseButtonEventArgs e) => SelectExplainStrategy(ExplainStrategy.Agent);
+
+    private void SelectExplainStrategy(string strat)
+    {
+        _selectedExplainStrategy = ExplainStrategy.Normalize(strat);
+        UpdateExplainStrategyCards();
+        ApplyNow();
+    }
+
+    private void UpdateExplainStrategyCards()
+    {
+        if (CardExpFast is null) return;
+        var active = ThemeManager.Brush("Accent.Primary");
+        var soft = ThemeManager.Brush("Accent.Soft");
+        var normal = ThemeManager.Brush("Border.Hairline");
+        var idleBg = ThemeManager.Brush("Surface.Subtle");
+        void StyleCard(Border card, bool on)
+        {
+            card.BorderBrush = on ? active : normal;
+            card.Background = on ? soft : idleBg;
+        }
+        StyleCard(CardExpFast, _selectedExplainStrategy == ExplainStrategy.Fast);
+        StyleCard(CardExpSearch, _selectedExplainStrategy == ExplainStrategy.Search);
+        StyleCard(CardExpAgent, _selectedExplainStrategy == ExplainStrategy.Agent);
+    }
+
+    private void OnSearchEngineChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateSearchPanels();
+        ApplyNow();
+    }
+
+    private void UpdateSearchPanels()
+    {
+        if (PanelSearchKey is null || PanelSearchUrl is null) return;
+        int idx = CmbSearchEngine.SelectedIndex;
+        PanelSearchKey.Visibility = idx is 1 or 2 ? Visibility.Visible : Visibility.Collapsed;
+        PanelSearchUrl.Visibility = idx == 3 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RebuildAgentCards()
+    {
+        if (AgentCardsPanel is null) return;
+        AgentCardsPanel.Children.Clear();
+        foreach (var agent in _agents)
+        {
+            var a = agent;
+            bool isActive = string.Equals(_activeAgentId, a.Id, StringComparison.OrdinalIgnoreCase);
+            var card = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(11, 9, 11, 9),
+                Margin = new Thickness(0, 0, 0, 7),
+                Background = ThemeManager.Brush(isActive ? "Accent.Soft" : "Surface.Subtle"),
+                BorderBrush = ThemeManager.Brush(isActive ? "Accent.Primary" : "Border.Hairline"),
+                BorderThickness = new Thickness(isActive ? 1.3 : 1)
+            };
+
+            var row = new DockPanel();
+            var actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(actions, Dock.Right);
+
+            if (!isActive && a.Enabled)
+            {
+                var btnDef = new System.Windows.Controls.Button { Content = "设为默认", Style = (Style)FindResource("GhostButton"), FontSize = 11, Padding = new Thickness(7, 3, 7, 3) };
+                btnDef.Click += (_, _) => { _activeAgentId = a.Id; RebuildAgentCards(); ApplyNow(); };
+                actions.Children.Add(btnDef);
+            }
+            var btnTest = new System.Windows.Controls.Button { Content = "测试", Style = (Style)FindResource("GhostButton"), FontSize = 11, Padding = new Thickness(7, 3, 7, 3) };
+            btnTest.Click += async (_, _) => await TestAgentAsync(a);
+            actions.Children.Add(btnTest);
+
+            var btnEdit = new System.Windows.Controls.Button { Content = "编辑", Style = (Style)FindResource("GhostButton"), FontSize = 11, Padding = new Thickness(7, 3, 7, 3) };
+            btnEdit.Click += (_, _) => OpenAgentEditor(a, isNew: false);
+            actions.Children.Add(btnEdit);
+
+            if (a.Kind != AgentKind.BuiltIn)
+            {
+                var btnDel = new System.Windows.Controls.Button { Content = "删除", Style = (Style)FindResource("GhostButton"), FontSize = 11, Padding = new Thickness(7, 3, 7, 3), Foreground = ThemeManager.Brush("Status.Danger") };
+                btnDel.Click += (_, _) =>
+                {
+                    _agents.RemoveAll(x => string.Equals(x.Id, a.Id, StringComparison.OrdinalIgnoreCase));
+                    if (string.Equals(_activeAgentId, a.Id, StringComparison.OrdinalIgnoreCase))
+                        _activeAgentId = _agents.FirstOrDefault(x => x.Enabled)?.Id ?? AgentPresets.ScholarId;
+                    RebuildAgentCards();
+                    ApplyNow();
+                };
+                actions.Children.Add(btnDel);
+            }
+            row.Children.Add(actions);
+
+            var chk = new System.Windows.Controls.CheckBox { IsChecked = a.Enabled, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            chk.Click += (_, _) =>
+            {
+                a.Enabled = chk.IsChecked == true;
+                if (!a.Enabled && string.Equals(_activeAgentId, a.Id, StringComparison.OrdinalIgnoreCase))
+                    _activeAgentId = _agents.FirstOrDefault(x => x.Enabled)?.Id ?? AgentPresets.ScholarId;
+                RebuildAgentCards();
+                ApplyNow();
+            };
+            DockPanel.SetDock(chk, Dock.Left);
+            row.Children.Add(chk);
+
+            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var titleRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+            titleRow.Children.Add(new TextBlock { Text = a.Name, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = ThemeManager.Brush("Text.Primary"), VerticalAlignment = VerticalAlignment.Center });
+
+            var kindPill = new Border
+            {
+                Margin = new Thickness(6, 0, 0, 0),
+                Padding = new Thickness(6, 1, 6, 1),
+                CornerRadius = new CornerRadius(5),
+                Background = ThemeManager.Brush("Surface.Elevated"),
+                BorderBrush = ThemeManager.Brush("Border.Hairline"),
+                BorderThickness = new Thickness(1),
+                Child = new TextBlock { Text = a.KindLabel, FontSize = 9.5, Foreground = ThemeManager.Brush("Text.Secondary") }
+            };
+            titleRow.Children.Add(kindPill);
+
+            if (isActive)
+            {
+                var defPill = new Border
+                {
+                    Margin = new Thickness(5, 0, 0, 0),
+                    Padding = new Thickness(6, 1, 6, 1),
+                    CornerRadius = new CornerRadius(5),
+                    Background = ThemeManager.Brush("Accent.Primary"),
+                    Child = new TextBlock { Text = "默认", FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeManager.Brush("Accent.Foreground") }
+                };
+                titleRow.Children.Add(defPill);
+            }
+            info.Children.Add(titleRow);
+
+            string sub = !string.IsNullOrWhiteSpace(a.Description)
+                ? a.Description
+                : a.Kind == AgentKind.Cli ? $"命令：{a.Command} {a.Arguments}".Trim() : $"{a.Model} · {a.Endpoint}";
+            info.Children.Add(new TextBlock { Text = sub, FontSize = 10.5, Foreground = ThemeManager.Brush("Text.Secondary"), Margin = new Thickness(0, 2, 6, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+            row.Children.Add(info);
+
+            card.Child = row;
+            AgentCardsPanel.Children.Add(card);
+        }
+    }
+
+    private void OnAddAgent(object sender, RoutedEventArgs e)
+    {
+        var fresh = new AgentProfile
+        {
+            Id = "custom-" + Guid.NewGuid().ToString("N")[..8],
+            Kind = AgentKind.Cli,
+            Enabled = true,
+            UseStdin = true,
+            TimeoutSeconds = 90
+        };
+        OpenAgentEditor(fresh, isNew: true);
+    }
+
+    private void OnDetectCliAgents(object sender, RoutedEventArgs e)
+    {
+        var found = ExternalAgentDispatcher.DetectInstalledCliAgents();
+        if (found.Count == 0)
+        {
+            SetFeedback("未在系统 PATH 中发现 codex / claude / gemini / agy，可点击「＋ 添加 Agent」手动配置。", false);
+            return;
+        }
+        int added = 0;
+        foreach (var item in found)
+        {
+            if (_agents.Any(x => string.Equals(x.Id, item.Id, StringComparison.OrdinalIgnoreCase)
+                || (x.Kind == AgentKind.Cli && string.Equals(x.Command, item.Command, StringComparison.OrdinalIgnoreCase))))
+                continue;
+            _agents.Add(item);
+            added++;
+        }
+        RebuildAgentCards();
+        ApplyNow();
+        SetFeedback(added > 0
+            ? $"已探测并添加 {added} 个本机 CLI Agent（共发现 {found.Count} 个）。"
+            : $"已发现 {found.Count} 个本机 CLI Agent，均已在调度列表中。", false);
+    }
+
+    private void OpenAgentEditor(AgentProfile draft, bool isNew)
+    {
+        var dlg = new AgentEditorWindow(draft, saved =>
+        {
+            if (isNew) _agents.Add(saved);
+            else
+            {
+                int idx = _agents.FindIndex(x => string.Equals(x.Id, saved.Id, StringComparison.OrdinalIgnoreCase));
+                if (idx >= 0) _agents[idx] = saved;
+                else _agents.Add(saved);
+            }
+            RebuildAgentCards();
+            ApplyNow();
+            SetFeedback($"已保存 Agent「{saved.Name}」并实时生效。", false);
+        }) { Owner = this };
+        dlg.ShowDialog();
+    }
+
+    private async void OnTestSearch(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        _busy = true; BtnTestSearch.IsEnabled = false;
+        SetFeedback("正在测试网页与学术搜索连通性…", false, pending: true);
+        try
+        {
+            var draft = BuildDraft();
+            var toolkit = new SearchToolkit();
+            var web = await toolkit.SearchWebAsync("Spin-orbit torque", draft, _cts.Token, 3);
+            var papers = draft.SearchIncludeAcademic ? await toolkit.SearchAcademicAsync("Spin-orbit torque", _cts.Token, 2) : [];
+            if (web.Count == 0 && papers.Count == 0)
+                SetFeedback("未能检索到结果，请检查网络连接或切换 Tavily / Brave / SearXNG 搜索引擎。", true);
+            else
+                SetFeedback($"搜索正常：网页命中 {web.Count} 条" + (draft.SearchIncludeAcademic ? $"，学术论文命中 {papers.Count} 篇。" : "。"), false);
+        }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { _busy = false; BtnTestSearch.IsEnabled = true; }
+    }
+
+    private async Task TestAgentAsync(AgentProfile agent)
+    {
+        if (_busy) return;
+        _busy = true;
+        SetFeedback($"正在测试 Agent「{agent.Name}」…", false, pending: true);
+        try
+        {
+            var draft = BuildDraft();
+            var dispatcher = new ExternalAgentDispatcher();
+            string reply = "";
+            await foreach (var chunk in dispatcher.StreamAsync(new AiRequest(draft, "用一句话解释什么是量子隧穿效应", TranslateMode.Explain), agent, _cts.Token))
+                if (chunk.Kind == StreamKind.Content) { reply += chunk.Delta; if (reply.Length >= 40) break; }
+            string preview = reply.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (preview.Length > 30) preview = preview[..30] + "…";
+            SetFeedback($"Agent「{agent.Name}」连通正常：{preview}", false);
+        }
+        catch (Exception ex) { SetFeedback($"Agent 测试失败：{ex.Message}", true); }
+        finally { _busy = false; }
+    }
 
     private void OnAutoStartClick(object sender, RoutedEventArgs e) =>
         ApplySystemToggle(ChkAutoStart, on => _sysIntegration.SetAutoStart(on), "已开启开机自动启动", "已关闭开机自动启动");

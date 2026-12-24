@@ -364,9 +364,9 @@ public partial class ReaderCardWindow : Window
             var captured = src;
             var chip = new Border
             {
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(7, 4, 8, 4),
-                Margin = new Thickness(0, 0, 6, 5),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(6, 3.5, 7, 3.5),
+                Margin = new Thickness(0, 0, 5, 4),
                 Background = ThemeManager.Brush("Surface.Elevated"),
                 BorderBrush = ThemeManager.Brush("Border.Hairline"),
                 BorderThickness = new Thickness(1),
@@ -378,15 +378,15 @@ public partial class ReaderCardWindow : Window
 
             var numBadge = new Border
             {
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(4.5, 0.5, 4.5, 0.5),
-                Margin = new Thickness(0, 0, 5, 0),
+                CornerRadius = new CornerRadius(4.5),
+                Padding = new Thickness(4, 0.5, 4, 0.5),
+                Margin = new Thickness(0, 0, 4.5, 0),
                 Background = ThemeManager.Brush("Accent.Soft"),
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock
                 {
                     Text = captured.Index.ToString(CultureInfo.InvariantCulture),
-                    FontSize = 10,
+                    FontSize = 9.5,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = ThemeManager.Brush("Accent.Primary")
                 }
@@ -401,7 +401,7 @@ public partial class ReaderCardWindow : Window
                     FontSize = 9.5,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = ThemeManager.Brush("Accent.Primary"),
-                    Margin = new Thickness(0, 0, 4, 0),
+                    Margin = new Thickness(0, 0, 3.5, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 });
             }
@@ -409,9 +409,9 @@ public partial class ReaderCardWindow : Window
             stack.Children.Add(new TextBlock
             {
                 Text = captured.Title,
-                FontSize = 11,
+                FontSize = 10.5,
                 Foreground = ThemeManager.Brush("Text.Primary"),
-                MaxWidth = 175,
+                MaxWidth = 116,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center
             });
@@ -419,11 +419,11 @@ public partial class ReaderCardWindow : Window
             string sub = !string.IsNullOrWhiteSpace(captured.Meta) ? captured.Meta : captured.Domain;
             if (!string.IsNullOrWhiteSpace(sub))
             {
-                if (sub.Length > 22) sub = sub[..22] + "…";
+                if (sub.Length > 14) sub = sub[..14] + "…";
                 stack.Children.Add(new TextBlock
                 {
                     Text = " · " + sub,
-                    FontSize = 10,
+                    FontSize = 9.5,
                     Foreground = ThemeManager.Brush("Text.Muted"),
                     VerticalAlignment = VerticalAlignment.Center
                 });
@@ -837,7 +837,8 @@ public partial class ReaderCardWindow : Window
             MaxTextWidth = Math.Max(240, CardContentWidth),
             LineHeight = _settings.ReadingFontSize * _settings.ReadingLineSpacing
         };
-        Height = Math.Clamp(ft.Height + 252, 360, 540);
+        double extra = (_sources.Count > 0 ? 74 : 0) + (ReasoningCard.Visibility == Visibility.Visible ? 36 : 0);
+        Height = Math.Clamp(ft.Height + 252 + extra, 360, _sources.Count > 0 ? 590 : 540);
     }
 
     private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)

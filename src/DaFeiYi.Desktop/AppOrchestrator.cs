@@ -433,7 +433,8 @@ public sealed class AppOrchestrator : IDisposable
     private void OpenSettingsTab(string tab)
     {
         OpenSettings();
-        if (tab == "trig") _settingsWin?.SelectTriggerTab();
+        if (tab == "agent") _settingsWin?.SelectAgentTab();
+        else if (tab == "trig") _settingsWin?.SelectTriggerTab();
     }
 
     private void OpenReader()
