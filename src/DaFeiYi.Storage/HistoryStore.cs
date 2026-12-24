@@ -44,6 +44,8 @@ public sealed class HistoryStore
                                 && !string.IsNullOrWhiteSpace(t.Answer) && t.Answer.Length <= 200000)
                     .Take(6)
                     .ToList();
+                r.Sources = SanitizeSources(r.Sources);
+                r.TraceSummary ??= "";
                 _entries[item.Key] = _order.AddLast(item);
                 if (_order.Count == MaxEntries) break;
             }
@@ -114,6 +116,11 @@ public sealed class HistoryStore
             : new List<string> { (s.BaseUrl ?? "").Trim().TrimEnd('/'), (s.Model ?? "").Trim(), s.ApiKey, mode, prompt, trimmed };
 
         if (s.Service != "web" && s.Thinking && PromptEngine.SupportsThinking(s.Model)) profile.Add("thinking:high");
+        if (mode == TranslateMode.Explain)
+        {
+            string strat = ExplainStrategy.Normalize(s.ExplainStrategy);
+            profile.Add(strat == ExplainStrategy.Agent ? $"explain:agent:{s.ActiveAgentId}" : $"explain:{strat}");
+        }
         string effective = LanguageEngine.EffectiveTarget(s, trimmed, mode);
         if (effective != "zh-CN") profile.Add("output:" + effective);
         if (s.TargetLanguage != "zh-CN" && s.TargetLanguage != effective) profile.Add("target:" + s.TargetLanguage);
@@ -123,7 +130,8 @@ public sealed class HistoryStore
         return Convert.ToBase64String(LocalVault.Sha256Bytes(JsonSerializer.Serialize(profile)));
     }
 
-    public CachedResult? Store(AppSettings s, string source, string mode, string answer, string termReference = "")
+    public CachedResult? Store(AppSettings s, string source, string mode, string answer, string termReference = "",
+        IReadOnlyList<SearchSource>? sources = null, string traceSummary = "")
     {
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(answer) || mode == TranslateMode.Followup) return null;
         string key = BuildKey(s, source, mode, termReference);
@@ -136,12 +144,30 @@ public sealed class HistoryStore
             Mode = mode,
             Model = s.Service == "web" ? PromptEngine.ProviderCaption(s) : s.Model,
             SystemPrompt = PromptEngine.BuildSystemPrompt(s, source.Trim(), mode, termReference),
-            CreatedUtc = DateTime.UtcNow.ToString("o")
+            CreatedUtc = DateTime.UtcNow.ToString("o"),
+            Sources = SanitizeSources(sources),
+            TraceSummary = (traceSummary ?? "").Trim()
         };
         _entries[key] = _order.AddFirst(new Item { Key = key, Result = result });
         while (_order.Count > MaxEntries) { _entries.Remove(_order.Last!.Value.Key); _order.RemoveLast(); }
         Save();
         return result;
+    }
+
+    private static List<SearchSource> SanitizeSources(IEnumerable<SearchSource>? sources)
+    {
+        if (sources is null) return [];
+        var clean = new List<SearchSource>();
+        int idx = 1;
+        foreach (var src in sources)
+        {
+            if (src is null || string.IsNullOrWhiteSpace(src.Title)) continue;
+            bool allow = src.Kind == "term" && string.IsNullOrEmpty(src.Url);
+            if (!allow && !UrlSafetyPolicy.TryValidateExternalHttps(src.Url, out _)) continue;
+            clean.Add(src with { Index = idx++ });
+            if (clean.Count >= 16) break;
+        }
+        return clean;
     }
 
     public void AppendFollowup(CachedResult? result, string question, string answer)

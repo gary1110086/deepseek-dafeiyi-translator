@@ -71,9 +71,51 @@ public static class SettingsStore
             s.OcrKey = GetStr(root, "ocrKey", s.OcrKey);
             s.MuteHotkeyNotice = GetBool(root, "muteHotkeyNotice", s.MuteHotkeyNotice);
 
+            s.ExplainStrategy = GetStr(root, "explainStrategy", s.ExplainStrategy);
+            s.SearchEngine = GetStr(root, "searchEngine", s.SearchEngine);
+            s.SearchBaseUrl = GetStr(root, "searchBaseUrl", s.SearchBaseUrl);
+            if (!string.IsNullOrWhiteSpace(s.SearchBaseUrl)) ValidateBaseUrl(s.SearchBaseUrl);
+            s.SearchIncludeAcademic = GetBool(root, "searchIncludeAcademic", s.SearchIncludeAcademic);
+            s.SearchAllowPageRead = GetBool(root, "searchAllowPageRead", s.SearchAllowPageRead);
+            s.ActiveAgentId = GetStr(root, "activeAgentId", s.ActiveAgentId);
+
+            string searchCipher = GetStr(root, "searchKeyCipher", "");
+            if (searchCipher.Length > 0)
+                s.SearchApiKey = UnprotectSecret(searchCipher);
+
+            if (TryProp(root, "agents", out var agentsEl) && agentsEl.ValueKind == JsonValueKind.Array)
+            {
+                var loadedAgents = new List<AgentProfile>();
+                foreach (var item in agentsEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    var a = new AgentProfile
+                    {
+                        Id = GetStr(item, "id", ""),
+                        Name = GetStr(item, "name", ""),
+                        Description = GetStr(item, "description", ""),
+                        Kind = GetStr(item, "kind", AgentKind.BuiltIn),
+                        Enabled = GetBool(item, "enabled", true),
+                        BuiltInPreset = GetStr(item, "builtInPreset", ""),
+                        Command = GetStr(item, "command", ""),
+                        Arguments = GetStr(item, "arguments", ""),
+                        UseStdin = GetBool(item, "useStdin", true),
+                        WorkingDirectory = GetStr(item, "workingDirectory", ""),
+                        Endpoint = GetStr(item, "endpoint", ""),
+                        Model = GetStr(item, "model", ""),
+                        SystemPrompt = GetStr(item, "systemPrompt", ""),
+                        TimeoutSeconds = GetInt(item, "timeoutSeconds", 90)
+                    };
+                    string aCipher = GetStr(item, "apiKeyCipher", "");
+                    if (aCipher.Length > 0) a.ApiKey = UnprotectSecret(aCipher);
+                    loadedAgents.Add(a);
+                }
+                s.Agents = loadedAgents;
+            }
+
             string cipher = GetStr(root, "keyCipher", "");
             if (cipher.Length > 0)
-                s.ApiKey = Encoding.UTF8.GetString(LocalVault.Unprotect(Convert.FromBase64String(cipher)));
+                s.ApiKey = UnprotectSecret(cipher);
 
             s.Normalize();
         }
@@ -90,15 +132,33 @@ public static class SettingsStore
         path ??= LocalVault.SettingsPath;
         s.Normalize();
         PromptEngine.ValidateEndpoint(s.BaseUrl);
+        if (!string.IsNullOrWhiteSpace(s.SearchBaseUrl)) ValidateBaseUrl(s.SearchBaseUrl);
         if (string.IsNullOrWhiteSpace(s.Model)) throw new ArgumentException("请填写模型名称。");
 
-        string cipher = string.IsNullOrEmpty(s.ApiKey)
-            ? ""
-            : Convert.ToBase64String(LocalVault.Protect(Encoding.UTF8.GetBytes(s.ApiKey.Trim())));
+        string cipher = ProtectSecret(s.ApiKey);
+        string searchCipher = ProtectSecret(s.SearchApiKey);
+        var serializedAgents = s.Agents.Select(a => new Dictionary<string, object?>
+        {
+            ["id"] = a.Id,
+            ["name"] = a.Name,
+            ["description"] = a.Description,
+            ["kind"] = a.Kind,
+            ["enabled"] = a.Enabled,
+            ["builtInPreset"] = a.BuiltInPreset,
+            ["command"] = a.Command,
+            ["arguments"] = a.Arguments,
+            ["useStdin"] = a.UseStdin,
+            ["workingDirectory"] = a.WorkingDirectory,
+            ["endpoint"] = a.Endpoint,
+            ["model"] = a.Model,
+            ["apiKeyCipher"] = ProtectSecret(a.ApiKey),
+            ["systemPrompt"] = a.SystemPrompt,
+            ["timeoutSeconds"] = a.TimeoutSeconds
+        }).ToList();
 
         var dict = new Dictionary<string, object?>
         {
-            ["version"] = 3,
+            ["version"] = 4,
             ["service"] = s.Service,
             ["thinking"] = s.Thinking,
             ["baseUrl"] = s.BaseUrl,
@@ -142,11 +202,35 @@ public static class SettingsStore
             ["clipboardKey"] = s.ClipboardKey,
             ["ocrKey"] = s.OcrKey,
             ["muteHotkeyNotice"] = s.MuteHotkeyNotice,
+            ["explainStrategy"] = s.ExplainStrategy,
+            ["searchEngine"] = s.SearchEngine,
+            ["searchBaseUrl"] = s.SearchBaseUrl,
+            ["searchIncludeAcademic"] = s.SearchIncludeAcademic,
+            ["searchAllowPageRead"] = s.SearchAllowPageRead,
+            ["activeAgentId"] = s.ActiveAgentId,
+            ["agents"] = serializedAgents,
+            ["searchKeyCipher"] = searchCipher,
             ["keyCipher"] = cipher
         };
 
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(dict, LocalVault.WriteJson);
         LocalVault.WriteAtomic(path, json);
+    }
+
+    private static string ProtectSecret(string? plain) =>
+        string.IsNullOrWhiteSpace(plain)
+            ? ""
+            : Convert.ToBase64String(LocalVault.Protect(Encoding.UTF8.GetBytes(plain.Trim())));
+
+    private static string UnprotectSecret(string cipher) =>
+        Encoding.UTF8.GetString(LocalVault.Unprotect(Convert.FromBase64String(cipher)));
+
+    public static void ValidateBaseUrl(string? input)
+    {
+        if (!Uri.TryCreate((input ?? "").Trim(), UriKind.Absolute, out Uri? uri)
+            || (uri.Scheme != "https" && !(uri.Scheme == "http" && uri.IsLoopback))
+            || uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
+            throw new ArgumentException("搜索服务地址须使用 HTTPS（本机 localhost 允许 HTTP），且不含账号、查询或片段。");
     }
 
     private static bool TryProp(JsonElement root, string name, out JsonElement val)

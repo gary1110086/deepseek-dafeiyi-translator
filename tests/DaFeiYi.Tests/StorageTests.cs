@@ -140,4 +140,88 @@ public sealed class StorageTests
         Assert.True(vault.Forget());
         Assert.False(vault.TryLoad(out _));
     }
+
+    [Fact(DisplayName = "搜索与外部 Agent 密钥经 DPAPI 加密持久化，且历史记录保留参考来源与轨迹")]
+    public void SearchAndAgentSecretsEncryptedRoundTripAndHistorySources()
+    {
+        using var tmp = new TempScope();
+        string settingsFile = tmp.File("settings.json");
+
+        var s = new AppSettings
+        {
+            ApiKey = "sk-main-test",
+            ExplainStrategy = ExplainStrategy.Search,
+            SearchEngine = SearchEngineKind.Tavily,
+            SearchApiKey = "tvly-secret-999",
+            SearchBaseUrl = "http://127.0.0.1:8888",
+            SearchIncludeAcademic = false,
+            SearchAllowPageRead = false,
+            ActiveAgentId = "custom-http"
+        };
+        s.Agents.Add(new AgentProfile
+        {
+            Id = "custom-http",
+            Name = "Perplexity 外部研究",
+            Kind = AgentKind.Http,
+            Endpoint = "https://api.example.com/v1",
+            Model = "sonar-pro",
+            ApiKey = "sk-agent-888",
+            SystemPrompt = "Answer with citations.",
+            TimeoutSeconds = 110
+        });
+        s.Agents.Add(new AgentProfile
+        {
+            Id = "custom-cli",
+            Name = "Codex CLI",
+            Kind = AgentKind.Cli,
+            Command = "codex",
+            Arguments = "exec -",
+            UseStdin = true
+        });
+        SettingsStore.Save(s, settingsFile);
+
+        string rawJson = File.ReadAllText(settingsFile, Encoding.UTF8);
+        Assert.DoesNotContain("tvly-secret-999", rawJson);
+        Assert.DoesNotContain("sk-agent-888", rawJson);
+
+        var loaded = SettingsStore.Load(settingsFile);
+        Assert.Equal(ExplainStrategy.Search, loaded.ExplainStrategy);
+        Assert.Equal(SearchEngineKind.Tavily, loaded.SearchEngine);
+        Assert.Equal("tvly-secret-999", loaded.SearchApiKey);
+        Assert.Equal("http://127.0.0.1:8888", loaded.SearchBaseUrl);
+        Assert.False(loaded.SearchIncludeAcademic);
+        Assert.False(loaded.SearchAllowPageRead);
+        Assert.Equal("custom-http", loaded.ActiveAgentId);
+        var loadedHttp = Assert.Single(loaded.Agents, a => a.Id == "custom-http");
+        Assert.Equal("sk-agent-888", loadedHttp.ApiKey);
+        Assert.Equal("sonar-pro", loadedHttp.Model);
+        var loadedCli = Assert.Single(loaded.Agents, a => a.Id == "custom-cli");
+        Assert.Equal("codex", loadedCli.Command);
+        Assert.Equal("exec -", loadedCli.Arguments);
+
+        // History cache isolates explain strategies and preserves clickable sources + trace summary
+        string histFile = tmp.File("history.dat");
+        var hist = new HistoryStore(histFile);
+        var fastSet = new AppSettings { ExplainStrategy = ExplainStrategy.Fast };
+        var webSet = new AppSettings { ExplainStrategy = ExplainStrategy.Search };
+        hist.Store(fastSet, "SOT", TranslateMode.Explain, "速解答案");
+        hist.Store(webSet, "SOT", TranslateMode.Explain, "联网答案 [1]",
+            sources:
+            [
+                new SearchSource(1, "SOT Review", "https://arxiv.org/abs/2401.00001", "arxiv.org", "paper", "2024"),
+                new SearchSource(2, "Bad Link", "javascript:alert(1)", "bad", "web")
+            ],
+            traceSummary: "已联网查证 · 1 条来源");
+
+        Assert.True(hist.TryGet(fastSet, "SOT", TranslateMode.Explain, out var fastHit));
+        Assert.Equal("速解答案", fastHit!.Answer);
+        Assert.Empty(fastHit.Sources);
+
+        var reopened = new HistoryStore(histFile);
+        Assert.True(reopened.TryGet(webSet, "SOT", TranslateMode.Explain, out var webHit));
+        Assert.Equal("联网答案 [1]", webHit!.Answer);
+        Assert.Equal("已联网查证 · 1 条来源", webHit.TraceSummary);
+        var onlySafe = Assert.Single(webHit.Sources);
+        Assert.Equal("https://arxiv.org/abs/2401.00001", onlySafe.Url);
+    }
 }
