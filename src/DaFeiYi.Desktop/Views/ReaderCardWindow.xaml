@@ -83,7 +83,7 @@
                                                 BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1">
                                             <StackPanel Orientation="Horizontal">
                                                 <Button x:Name="BtnModeTranslate" Content="译" Style="{StaticResource SegmentButton}" ToolTip="翻译 · Ctrl+1" Click="OnModeTranslate" />
-                                                <Button x:Name="BtnModeExplain" Content="解" Style="{StaticResource SegmentButton}" ToolTip="解释 · Ctrl+2" Click="OnModeExplain" />
+                                                <Button x:Name="BtnModeExplain" Content="解" Style="{StaticResource SegmentButton}" ToolTip="解释 · Ctrl+2（右键选联网查证 / Agent）" Click="OnModeExplain" PreviewMouseRightButtonUp="OnExplainModeRightClick" />
                                                 <Button x:Name="BtnModePolish" Content="润" Style="{StaticResource SegmentButton}" ToolTip="润色优化 · Ctrl+3（右键换风格）" Click="OnModePolish" PreviewMouseRightButtonUp="OnPolishStyleRightClick" />
                                             </StackPanel>
                                         </Border>
@@ -205,9 +205,10 @@
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 
-                                    <!-- Live Collapsible Reasoning Drawer (Visible Only When Model Emits Thinking Stream) -->
+                                    <!-- Live Collapsible Activity Trace & Reasoning Drawer -->
                                     <Border x:Name="ReasoningCard" Grid.Row="0" Visibility="Collapsed" Margin="10,9,10,0"
                                             CornerRadius="9" Padding="10,6"
                                             Background="{DynamicResource Reasoning.Surface}"
@@ -223,10 +224,13 @@
                                                                Foreground="{DynamicResource Accent.Primary}" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
                                             </DockPanel>
-                                            <ScrollViewer x:Name="ReasoningScroll" MaxHeight="104" Margin="0,5,0,1"
+                                            <ScrollViewer x:Name="ReasoningScroll" MaxHeight="132" Margin="0,5,0,1"
                                                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                                <TextBlock x:Name="ReasoningText" FontSize="11.5" LineHeight="17.5"
-                                                           TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" />
+                                                <StackPanel>
+                                                    <StackPanel x:Name="TraceItemsPanel" Margin="0,0,0,2" />
+                                                    <TextBlock x:Name="ReasoningText" Visibility="Collapsed" FontSize="11.5" LineHeight="17.5"
+                                                               TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" />
+                                                </StackPanel>
                                             </ScrollViewer>
                                         </StackPanel>
                                     </Border>
@@ -235,6 +239,34 @@
                                                  BorderThickness="0" Background="Transparent" Padding="13,10,9,10"
                                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                                  SelectionBrush="{DynamicResource Selection.Fill}" />
+
+                                    <!-- Interactive Clickable Reference Sources Shelf -->
+                                    <Border x:Name="SourcesTray" Grid.Row="2" Visibility="Collapsed"
+                                            Background="{DynamicResource Surface.Subtle}"
+                                            BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="0,1,0,0"
+                                            Padding="11,7,11,7">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,5">
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button x:Name="BtnCopySources" Content="复制来源" Style="{StaticResource GhostButton}"
+                                                            FontSize="10.5" Padding="6,1.5" Margin="0,0,2,0"
+                                                            ToolTip="复制全部参考来源的 Markdown 列表" Click="OnCopySourcesClick" />
+                                                    <Button x:Name="BtnToggleSources" Content="收起 ▴" Style="{StaticResource GhostButton}"
+                                                            FontSize="10.5" Padding="6,1.5" Click="OnToggleSourcesClick" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Ellipse Width="5.5" Height="5.5" Fill="{DynamicResource Accent.Primary}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                    <TextBlock x:Name="SourcesHeaderText" Text="参考来源" FontSize="11" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
+                                                    <TextBlock Text=" · 单击打开 · 右键复制引用" FontSize="10"
+                                                               Foreground="{DynamicResource Text.Muted}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <ScrollViewer x:Name="SourcesScroll" MaxHeight="94" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                <WrapPanel x:Name="SourcesPanel" />
+                                            </ScrollViewer>
+                                        </StackPanel>
+                                    </Border>
                                 </Grid>
                             </Grid>
                         </Border>
@@ -255,6 +287,9 @@
                                     <TextBlock x:Name="MetaStatusText" Text="就绪" FontSize="11" Foreground="{DynamicResource Text.Muted}"
                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="BtnQuickUpgrade" Content="🌐 联网查证" Style="{StaticResource GhostButton}" FontSize="11" Padding="7,3" Visibility="Collapsed"
+                                                Margin="0,0,2,0" FontWeight="SemiBold"
+                                                ToolTip="一键切换联网查证或派发 Agent · Ctrl+Shift+S" Click="OnQuickUpgradeClick" />
                                         <Button x:Name="BtnDiff" Content="对比" Style="{StaticResource GhostButton}" FontSize="11" Padding="7,3" Visibility="Collapsed"
                                                 ToolTip="切换逐词修改对照视图 · Ctrl+Shift+D" Click="OnDiffToggle" />
                                         <Button x:Name="BtnReplace" Content="替换" Style="{StaticResource GhostButton}" FontSize="11" Padding="7,3" Visibility="Collapsed"

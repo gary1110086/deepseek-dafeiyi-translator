@@ -15,12 +15,16 @@ public partial class SelectionCapsuleWindow : Window
 {
     public event Action<string>? ActionRequested;
     public event Action<string>? PolishStyleAndRunRequested;
+    public event Action<string, string?>? ExplainWithStrategyRequested;
     public event Action? JoinRequested;
 
     private bool _pressed;
     private WpfPoint _origin;
     private WpfRect _initial;
     private string _currentPolishStyle = "academic";
+    private string _currentExplainStrategy = ExplainStrategy.Fast;
+    private string _activeAgentId = AgentPresets.ScholarId;
+    private List<AgentProfile> _agents = AgentPresets.CreateDefaults();
 
     public bool Interacting => _pressed;
     public WpfRect HoverBounds
@@ -50,10 +54,39 @@ public partial class SelectionCapsuleWindow : Window
 
     public void SetPolishStyle(string style) => _currentPolishStyle = style;
 
+    public void SetExplainAgents(string strategy, string activeAgentId, IReadOnlyList<AgentProfile>? agents)
+    {
+        _currentExplainStrategy = ExplainStrategy.Normalize(strategy);
+        _activeAgentId = activeAgentId ?? AgentPresets.ScholarId;
+        _agents = (agents ?? []).Where(a => a.Enabled).Select(a => a.Clone()).ToList();
+        if (_agents.Count == 0) _agents = AgentPresets.CreateDefaults();
+    }
+
     private void OnTranslate(object sender, RoutedEventArgs e) => ActionRequested?.Invoke(TranslateMode.Translate);
     private void OnExplain(object sender, RoutedEventArgs e) => ActionRequested?.Invoke(TranslateMode.Explain);
     private void OnPolish(object sender, RoutedEventArgs e) => ActionRequested?.Invoke(TranslateMode.Polish);
     private void OnJoin(object sender, RoutedEventArgs e) => JoinRequested?.Invoke();
+
+    private void OnExplainRightClick(object sender, MouseButtonEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = BtnExplain, Placement = PlacementMode.Bottom };
+        menu.Items.Add(new MenuItem { Header = "选择解释方式并执行", IsEnabled = false });
+        menu.Items.Add(ThemeManager.MakeMenuItem("⚡ 速解（极速纯解释）",
+            () => ExplainWithStrategyRequested?.Invoke(ExplainStrategy.Fast, null), true, _currentExplainStrategy == ExplainStrategy.Fast));
+        menu.Items.Add(ThemeManager.MakeMenuItem("🌐 联网解（网页 + 学术查证）",
+            () => ExplainWithStrategyRequested?.Invoke(ExplainStrategy.Search, null), true, _currentExplainStrategy == ExplainStrategy.Search));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = "🤖 派发 Agent", IsEnabled = false });
+        foreach (var a in _agents)
+        {
+            string id = a.Id;
+            bool on = _currentExplainStrategy == ExplainStrategy.Agent && string.Equals(_activeAgentId, id, StringComparison.OrdinalIgnoreCase);
+            menu.Items.Add(ThemeManager.MakeMenuItem($"{a.Name} · {a.KindLabel}",
+                () => ExplainWithStrategyRequested?.Invoke(ExplainStrategy.Agent, id), true, on));
+        }
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
 
     private void OnPolishRightClick(object sender, MouseButtonEventArgs e)
     {

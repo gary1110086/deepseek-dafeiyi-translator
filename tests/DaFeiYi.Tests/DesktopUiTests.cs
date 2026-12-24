@@ -78,6 +78,57 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
         finally { reader.Close(); }
     });
 
+    [Fact(DisplayName = "阅读浮窗执行轨迹抽屉、参考来源芯片条与小胶囊右键策略在三主题下正常渲染")]
+    public void ReaderCardTraceDrawerAndSourcesShelfAcrossThemes() => wpf.Run(() =>
+    {
+        foreach (string theme in new[] { "ocean", "paper", "ink" })
+        {
+            ThemeManager.Apply(Application.Current!, theme);
+            var reader = WpfTestHost.Offscreen(new ReaderCardWindow());
+            var capsule = WpfTestHost.Offscreen(new SelectionCapsuleWindow());
+            try
+            {
+                var s = new AppSettings
+                {
+                    UiTheme = theme,
+                    ExplainStrategy = ExplainStrategy.Search,
+                    ActiveAgentId = AgentPresets.ScholarId
+                };
+                s.Normalize();
+                reader.ApplySettings(s);
+                reader.SelectMode(TranslateMode.Explain);
+                reader.SetSource("Spin-orbit torque switching");
+                reader.UpsertTraceStep(new AgentTraceEvent("s1", "🔍", "检索网页", "Spin-orbit torque 2025", "running"), 0.4);
+                reader.UpsertTraceStep(new AgentTraceEvent("s1", "🔍", "检索网页", "命中 4 条网页", "done"), 1.1);
+                reader.UpsertTraceStep(new AgentTraceEvent("s2", "📚", "检索学术论文", "找到 2 篇论文", "done"), 1.5);
+                reader.AddSource(new SearchSource(1, "Field-free SOT Review", "https://arxiv.org/abs/2501.01234", "arxiv.org", "paper", "arXiv · 2025"));
+                reader.AddSource(new SearchSource(2, "SOT Documentation", "https://docs.example.org/sot", "docs.example.org", "web"));
+                reader.SetAnswer("> **核心结论**：自旋轨道力矩通过自旋霍尔效应实现高速磁矩翻转 [1]。");
+                reader.FinishActivitySummary("🌐 已联网查证 · 2 步检索 · 2 条来源 · 1.8s");
+
+                Assert.Equal(2, reader.TraceStepsCount);
+                Assert.Equal(2, reader.SourcesCount);
+                Assert.True(reader.SourcesVisible);
+                Assert.True(reader.ReasoningVisible);
+                Assert.False(reader.ReasoningExpanded);
+
+                reader.ClearSources();
+                reader.ClearReasoning();
+                Assert.Equal(0, reader.SourcesCount);
+                Assert.Equal(0, reader.TraceStepsCount);
+                Assert.False(reader.SourcesVisible);
+
+                capsule.SetExplainAgents(s.ExplainStrategy, s.ActiveAgentId, s.Agents);
+            }
+            finally
+            {
+                capsule.Close();
+                reader.Close();
+            }
+        }
+        ThemeManager.Apply(Application.Current!, "ocean");
+    });
+
     [Fact(DisplayName = "Diff 视图与公式单击回调渲染在三套主题下无异常")]
     public void DiffAndClickableFormulaRenderAcrossThemes() => wpf.Run(() =>
     {

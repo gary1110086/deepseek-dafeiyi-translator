@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -25,6 +27,8 @@ public partial class ReaderCardWindow : Window
     public event Action<string>? ModeRequested;
     public event Action<string>? TargetLanguageRequested;
     public event Action<string>? PolishStyleRequested;
+    public event Action<string, string?>? ExplainStrategyRequested;
+    public event Action? AgentSettingsRequested;
     public event Action<string>? FollowRequested;
     public event Action<string>? ThemeRequested;
     public event Action<string>? FontFamilyRequested;
@@ -44,12 +48,14 @@ public partial class ReaderCardWindow : Window
     private AppSettings _settings = new();
     private TermMatcher _termMatcher = new([]);
     private List<CachedResult> _recent = [];
+    private readonly List<AgentTraceEvent> _traceSteps = [];
+    private readonly List<SearchSource> _sources = [];
     private string _sourceText = "";
     private string _answerText = "";
     private string _reasoningText = "";
     private string _currentMode = TranslateMode.Translate;
     private string _visualState = "idle";
-    private bool _pinned, _expanded, _customSize, _sourceOpen, _busy, _syncingAa, _peekHover, _diffMode, _canReplace, _reasoningExpanded = true, _reasoningManual;
+    private bool _pinned, _expanded, _customSize, _sourceOpen, _busy, _syncingAa, _peekHover, _diffMode, _canReplace, _reasoningExpanded = true, _reasoningManual, _sourcesExpanded = true;
     private SpeechReader? _speech;
     private ContextMenu? _speechMenu;
     private ReadingSession? _readingSession;
@@ -64,6 +70,9 @@ public partial class ReaderCardWindow : Window
     public string ReasoningContent => _reasoningText;
     public bool ReasoningVisible => ReasoningCard.Visibility == Visibility.Visible;
     public bool ReasoningExpanded => ReasoningScroll.Visibility == Visibility.Visible;
+    public int TraceStepsCount => _traceSteps.Count;
+    public int SourcesCount => _sources.Count;
+    public bool SourcesVisible => SourcesTray.Visibility == Visibility.Visible;
     public bool DiffModeActive => _diffMode;
     public bool SpeechMenuOpen => _speechMenu is { IsOpen: true } || AaPopover.Visibility == Visibility.Visible;
     public string SelectedAnswerText => AnswerBox.Selection.Text.Trim();
@@ -119,6 +128,8 @@ public partial class ReaderCardWindow : Window
             UpdateActionButtons();
             ApplyArtworkDecoration();
             SyncAaPopover();
+            RenderTraceSteps();
+            RenderSources();
             RenderSource();
             RenderAnswer(AnswerBox.VerticalOffset);
         });
@@ -200,12 +211,66 @@ public partial class ReaderCardWindow : Window
     public void ClearReasoning()
     {
         _reasoningText = "";
+        _traceSteps.Clear();
         _reasoningManual = false;
         _reasoningExpanded = true;
+        TraceItemsPanel.Children.Clear();
         ReasoningText.Text = "";
+        ReasoningText.Visibility = Visibility.Collapsed;
         ReasoningCard.Visibility = Visibility.Collapsed;
         ReasoningScroll.Visibility = Visibility.Visible;
         ReasoningChevron.Text = "▴";
+    }
+
+    public void ClearSources()
+    {
+        _sources.Clear();
+        SourcesPanel.Children.Clear();
+        SourcesTray.Visibility = Visibility.Collapsed;
+        _sourcesExpanded = true;
+        SourcesScroll.Visibility = Visibility.Visible;
+        BtnToggleSources.Content = "收起 ▴";
+    }
+
+    public void UpsertTraceStep(AgentTraceEvent trace, double elapsedSec)
+    {
+        if (trace is null) return;
+        int idx = _traceSteps.FindIndex(t => string.Equals(t.StepId, trace.StepId, StringComparison.Ordinal));
+        if (idx >= 0) _traceSteps[idx] = trace;
+        else _traceSteps.Add(trace);
+
+        RenderTraceSteps();
+        ReasoningTitle.Text = $"{trace.Icon} {trace.Label} · {elapsedSec:0.0}s";
+        if (ReasoningCard.Visibility != Visibility.Visible)
+        {
+            ReasoningCard.Visibility = Visibility.Visible;
+            if (!_reasoningManual) SetReasoningExpanded(true);
+        }
+        if (_reasoningExpanded) ReasoningScroll.ScrollToEnd();
+    }
+
+    public void AddSource(SearchSource source)
+    {
+        if (source is null) return;
+        if (!string.IsNullOrEmpty(source.Url) && _sources.Any(s => string.Equals(s.Url, source.Url, StringComparison.OrdinalIgnoreCase)))
+            return;
+        _sources.Add(source);
+        RenderSources();
+    }
+
+    public void SetSources(IReadOnlyList<SearchSource>? sources)
+    {
+        ClearSources();
+        if (sources is null || sources.Count == 0) return;
+        foreach (var s in sources) AddSource(s);
+    }
+
+    public void FinishActivitySummary(string summary)
+    {
+        if (string.IsNullOrWhiteSpace(summary)) return;
+        ReasoningTitle.Text = summary + "（点击展开）";
+        ReasoningCard.Visibility = Visibility.Visible;
+        if (!_reasoningManual) SetReasoningExpanded(false);
     }
 
     public void AppendReasoning(string delta, double elapsedSec)
@@ -213,7 +278,9 @@ public partial class ReaderCardWindow : Window
         if (string.IsNullOrEmpty(delta)) return;
         _reasoningText += delta;
         ReasoningText.Text = _reasoningText;
-        ReasoningTitle.Text = $"深度思考中 · {elapsedSec:0.0}s";
+        ReasoningText.Visibility = Visibility.Visible;
+        ReasoningText.Margin = _traceSteps.Count > 0 ? new Thickness(0, 5, 0, 0) : new Thickness(0);
+        if (_traceSteps.Count == 0) ReasoningTitle.Text = $"深度思考中 · {elapsedSec:0.0}s";
         if (ReasoningCard.Visibility != Visibility.Visible)
         {
             ReasoningCard.Visibility = Visibility.Visible;
@@ -225,8 +292,217 @@ public partial class ReaderCardWindow : Window
     public void CollapseReasoning(double elapsedSec)
     {
         if (ReasoningCard.Visibility != Visibility.Visible) return;
-        ReasoningTitle.Text = $"思考过程 · {elapsedSec:0.0}s（点击展开）";
+        if (_traceSteps.Count > 0)
+        {
+            string srcNote = _sources.Count > 0 ? $" · {_sources.Count} 条来源" : "";
+            ReasoningTitle.Text = $"已完成 · {_traceSteps.Count} 步轨迹{srcNote} · {elapsedSec:0.0}s（点击展开）";
+        }
+        else
+        {
+            ReasoningTitle.Text = $"思考过程 · {elapsedSec:0.0}s（点击展开）";
+        }
         if (!_reasoningManual) SetReasoningExpanded(false);
+    }
+
+    private void RenderTraceSteps()
+    {
+        TraceItemsPanel.Children.Clear();
+        foreach (var step in _traceSteps)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 1.5, 0, 1.5) };
+            var badgeText = step.State == "done" ? "✓" : step.State == "warn" ? "!" : "●";
+            var badgeBrush = step.State == "done"
+                ? ThemeManager.Brush("Status.Success")
+                : step.State == "warn"
+                    ? ThemeManager.Brush("Status.Danger")
+                    : new SolidColorBrush(WpfColor.FromRgb(230, 159, 45));
+
+            var dot = new TextBlock
+            {
+                Text = badgeText,
+                FontSize = 10.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = badgeBrush,
+                Width = 15,
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            DockPanel.SetDock(dot, Dock.Left);
+            row.Children.Add(dot);
+
+            var line = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, LineHeight = 16.5 };
+            line.Inlines.Add(new System.Windows.Documents.Run($"{step.Icon} {step.Label}")
+            {
+                FontWeight = FontWeights.SemiBold,
+                Foreground = ThemeManager.Brush("Text.Primary")
+            });
+            if (!string.IsNullOrWhiteSpace(step.Detail))
+            {
+                line.Inlines.Add(new System.Windows.Documents.Run("  " + step.Detail)
+                {
+                    Foreground = ThemeManager.Brush("Text.Secondary")
+                });
+            }
+            row.Children.Add(line);
+            TraceItemsPanel.Children.Add(row);
+        }
+        ReasoningText.Margin = _traceSteps.Count > 0 && _reasoningText.Length > 0 ? new Thickness(0, 5, 0, 0) : new Thickness(0);
+    }
+
+    private void RenderSources()
+    {
+        SourcesPanel.Children.Clear();
+        if (_sources.Count == 0)
+        {
+            SourcesTray.Visibility = Visibility.Collapsed;
+            return;
+        }
+        SourcesTray.Visibility = Visibility.Visible;
+        SourcesHeaderText.Text = $"参考来源 ({_sources.Count})";
+
+        foreach (var src in _sources)
+        {
+            var captured = src;
+            var chip = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(7, 4, 8, 4),
+                Margin = new Thickness(0, 0, 6, 5),
+                Background = ThemeManager.Brush("Surface.Elevated"),
+                BorderBrush = ThemeManager.Brush("Border.Hairline"),
+                BorderThickness = new Thickness(1),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = BuildSourceTooltip(captured)
+            };
+
+            var stack = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            var numBadge = new Border
+            {
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(4.5, 0.5, 4.5, 0.5),
+                Margin = new Thickness(0, 0, 5, 0),
+                Background = ThemeManager.Brush("Accent.Soft"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = captured.Index.ToString(CultureInfo.InvariantCulture),
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = ThemeManager.Brush("Accent.Primary")
+                }
+            };
+            stack.Children.Add(numBadge);
+
+            if (captured.Kind is "paper" or "wiki")
+            {
+                stack.Children.Add(new TextBlock
+                {
+                    Text = captured.KindLabel,
+                    FontSize = 9.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = ThemeManager.Brush("Accent.Primary"),
+                    Margin = new Thickness(0, 0, 4, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = captured.Title,
+                FontSize = 11,
+                Foreground = ThemeManager.Brush("Text.Primary"),
+                MaxWidth = 175,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            string sub = !string.IsNullOrWhiteSpace(captured.Meta) ? captured.Meta : captured.Domain;
+            if (!string.IsNullOrWhiteSpace(sub))
+            {
+                if (sub.Length > 22) sub = sub[..22] + "…";
+                stack.Children.Add(new TextBlock
+                {
+                    Text = " · " + sub,
+                    FontSize = 10,
+                    Foreground = ThemeManager.Brush("Text.Muted"),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+
+            chip.Child = stack;
+            chip.MouseEnter += (_, _) =>
+            {
+                chip.Background = ThemeManager.Brush("Surface.Hover");
+                chip.BorderBrush = ThemeManager.Brush("Border.Accent");
+            };
+            chip.MouseLeave += (_, _) =>
+            {
+                chip.Background = ThemeManager.Brush("Surface.Elevated");
+                chip.BorderBrush = ThemeManager.Brush("Border.Hairline");
+            };
+            chip.MouseLeftButtonUp += (_, e) => { e.Handled = true; OpenSourceUrl(captured); };
+            chip.MouseRightButtonUp += (_, e) => { e.Handled = true; ShowSourceContextMenu(chip, captured); };
+            SourcesPanel.Children.Add(chip);
+        }
+    }
+
+    private static string BuildSourceTooltip(SearchSource s)
+    {
+        var sb = new StringBuilder();
+        sb.Append($"[{s.Index}] {s.Title}");
+        if (!string.IsNullOrWhiteSpace(s.Meta)) sb.Append($"\n{s.Meta}");
+        if (!string.IsNullOrWhiteSpace(s.Domain)) sb.Append($"\n{s.Domain}");
+        if (!string.IsNullOrWhiteSpace(s.Snippet))
+        {
+            string snip = s.Snippet.Length > 180 ? s.Snippet[..180] + "…" : s.Snippet;
+            sb.Append("\n\n").Append(snip);
+        }
+        sb.Append("\n\n单击在浏览器打开 · 右键复制链接或 Markdown 引用");
+        return sb.ToString();
+    }
+
+    private void OpenSourceUrl(SearchSource src)
+    {
+        if (!UrlSafetyPolicy.TryValidateExternalHttps(src.Url, out var safe) || safe is null)
+        {
+            MetaStatusText.Text = "该来源不含可打开的公网 HTTPS 链接";
+            return;
+        }
+        try { Process.Start(new ProcessStartInfo(safe.AbsoluteUri) { UseShellExecute = true }); }
+        catch { MetaStatusText.Text = "无法打开默认浏览器"; }
+    }
+
+    private void ShowSourceContextMenu(UIElement target, SearchSource src)
+    {
+        var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Top };
+        if (UrlSafetyPolicy.TryValidateExternalHttps(src.Url, out _))
+        {
+            menu.Items.Add(ThemeManager.MakeMenuItem("在浏览器打开", () => OpenSourceUrl(src)));
+            menu.Items.Add(ThemeManager.MakeMenuItem("复制链接", () => CopyRaw(src.Url, "已复制来源链接")));
+            menu.Items.Add(ThemeManager.MakeMenuItem("复制 Markdown 引用", () => CopyRaw($"[{src.Title}]({src.Url})", "已复制 Markdown 引用")));
+        }
+        menu.IsOpen = true;
+    }
+
+    private void CopyRaw(string text, string okMsg)
+    {
+        try { WpfClipboard.SetText(text); MetaStatusText.Text = okMsg; }
+        catch { MetaStatusText.Text = "剪贴板忙，请重试"; }
+    }
+
+    private void OnToggleSourcesClick(object sender, RoutedEventArgs e)
+    {
+        _sourcesExpanded = !_sourcesExpanded;
+        SourcesScroll.Visibility = _sourcesExpanded ? Visibility.Visible : Visibility.Collapsed;
+        BtnToggleSources.Content = _sourcesExpanded ? "收起 ▴" : "展开 ▾";
+    }
+
+    private void OnCopySourcesClick(object sender, RoutedEventArgs e)
+    {
+        if (_sources.Count == 0) return;
+        string md = string.Join("\n", _sources.Select(s =>
+            string.IsNullOrWhiteSpace(s.Url) ? $"{s.Index}. {s.Title}" : $"{s.Index}. [{s.Title}]({s.Url})"));
+        CopyRaw(md, "已复制全部参考来源");
     }
 
     private void SetReasoningExpanded(bool expanded)
@@ -241,6 +517,7 @@ public partial class ReaderCardWindow : Window
         _diffMode = false;
         _canReplace = false;
         ClearReasoning();
+        ClearSources();
         SetReadingSession(null);
         SetImage(null);
         _sourceText = "";
@@ -275,6 +552,17 @@ public partial class ReaderCardWindow : Window
         BtnReplace.Visibility = showReplace ? Visibility.Visible : Visibility.Collapsed;
         BtnReplace.Background = ThemeManager.Brush("Accent.Soft");
         BtnReplace.Foreground = ThemeManager.Brush("Accent.Primary");
+
+        bool showQuickUpgrade = _currentMode == TranslateMode.Explain && !_busy && _readingSession is null && !string.IsNullOrWhiteSpace(_sourceText);
+        BtnQuickUpgrade.Visibility = showQuickUpgrade ? Visibility.Visible : Visibility.Collapsed;
+        if (showQuickUpgrade)
+        {
+            bool isFast = ExplainStrategy.Normalize(_settings.ExplainStrategy) == ExplainStrategy.Fast;
+            BtnQuickUpgrade.Content = isFast ? "🌐 联网查证" : "🤖 换 Agent ▾";
+            BtnQuickUpgrade.Background = ThemeManager.Brush("Accent.Soft");
+            BtnQuickUpgrade.Foreground = ThemeManager.Brush("Accent.Primary");
+            BtnQuickUpgrade.ToolTip = isFast ? "一键联网查证当前内容 · Ctrl+Shift+S" : "切换其他专题/外部 Agent 或返回速解 · Ctrl+Shift+A";
+        }
     }
 
     public void SetImage(ImagePayload? img)
@@ -478,6 +766,11 @@ public partial class ReaderCardWindow : Window
             BtnContextPill.Content = $"风格：{LanguageEngine.PolishStyleShort(_settings.PolishStyle)} ▾";
             BtnContextPill.ToolTip = "左键循环润色风格 · 右键选择全部风格";
         }
+        else if (_currentMode == TranslateMode.Explain)
+        {
+            BtnContextPill.Content = $"{LanguageEngine.ExplainStrategyShort(_settings)} ▾";
+            BtnContextPill.ToolTip = "点击切换「速解 / 联网解 / 派发 Agent」及输出语言";
+        }
         else
         {
             BtnContextPill.Content = $"{LanguageEngine.TargetShort(_settings.TargetLanguage)} ▾";
@@ -574,6 +867,14 @@ public partial class ReaderCardWindow : Window
             case Key.P: _pinned = !_pinned; UpdatePinVisual(); e.Handled = true; break;
             case Key.E: ToggleExpanded(); e.Handled = true; break;
             case Key.R: RetryRequested?.Invoke(); e.Handled = true; break;
+            case Key.A when (Keyboard.Modifiers & ModifierKeys.Shift) != 0 && !_busy:
+                ExplainStrategyRequested?.Invoke(ExplainStrategy.Agent, _settings.ActiveAgentId);
+                e.Handled = true;
+                break;
+            case Key.S when (Keyboard.Modifiers & ModifierKeys.Shift) != 0 && !_busy:
+                ExplainStrategyRequested?.Invoke(ExplainStrategy.Search, null);
+                e.Handled = true;
+                break;
             case Key.S when !_busy: FavoriteRequested?.Invoke(); e.Handled = true; break;
             case Key.C when (Keyboard.Modifiers & ModifierKeys.Shift) != 0: CopyText(true); e.Handled = true; break;
         }
@@ -682,14 +983,64 @@ public partial class ReaderCardWindow : Window
     private void OnContextPillClick(object sender, RoutedEventArgs e)
     {
         if (_currentMode == TranslateMode.Polish) CyclePolishStyle();
+        else if (_currentMode == TranslateMode.Explain) ShowExplainStrategyMenu(BtnContextPill);
         else CycleTargetLanguage();
     }
 
     private void OnContextPillRightClick(object sender, MouseButtonEventArgs e)
     {
         if (_currentMode == TranslateMode.Polish) ShowPolishStyleMenu(BtnContextPill);
+        else if (_currentMode == TranslateMode.Explain) ShowExplainStrategyMenu(BtnContextPill);
         else ShowTargetMenu(BtnContextPill);
         e.Handled = true;
+    }
+
+    private void OnExplainModeRightClick(object sender, MouseButtonEventArgs e)
+    {
+        ShowExplainStrategyMenu(BtnModeExplain);
+        e.Handled = true;
+    }
+
+    private void OnQuickUpgradeClick(object sender, RoutedEventArgs e)
+    {
+        if (ExplainStrategy.Normalize(_settings.ExplainStrategy) == ExplainStrategy.Fast)
+            ExplainStrategyRequested?.Invoke(ExplainStrategy.Search, null);
+        else
+            ShowExplainStrategyMenu(BtnQuickUpgrade, PlacementMode.Top);
+    }
+
+    private void ShowExplainStrategyMenu(UIElement target, PlacementMode placement = PlacementMode.Bottom)
+    {
+        string strat = ExplainStrategy.Normalize(_settings.ExplainStrategy);
+        var menu = new ContextMenu { PlacementTarget = target, Placement = placement };
+        menu.Items.Add(new MenuItem { Header = "「解」模式策略", IsEnabled = false });
+        menu.Items.Add(ThemeManager.MakeMenuItem("⚡ 速解（极速纯解释）",
+            () => ExplainStrategyRequested?.Invoke(ExplainStrategy.Fast, null), true, strat == ExplainStrategy.Fast));
+        menu.Items.Add(ThemeManager.MakeMenuItem("🌐 联网解（网页 + 学术查证）",
+            () => ExplainStrategyRequested?.Invoke(ExplainStrategy.Search, null), true, strat == ExplainStrategy.Search, shortcut: "Ctrl+Shift+S"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = "🤖 派发 Agent", IsEnabled = false });
+
+        var enabledAgents = (_settings.Agents ?? []).Where(a => a.Enabled).ToList();
+        if (enabledAgents.Count == 0) enabledAgents = AgentPresets.CreateDefaults();
+        foreach (var a in enabledAgents)
+        {
+            string id = a.Id;
+            bool active = strat == ExplainStrategy.Agent && string.Equals(_settings.ActiveAgentId, id, StringComparison.OrdinalIgnoreCase);
+            menu.Items.Add(ThemeManager.MakeMenuItem($"{a.Name} · {a.KindLabel}",
+                () => ExplainStrategyRequested?.Invoke(ExplainStrategy.Agent, id), true, active));
+        }
+
+        menu.Items.Add(new Separator());
+        var langSub = new MenuItem { Header = $"输出语言 · {LanguageEngine.TargetShort(_settings.TargetLanguage)}" };
+        foreach (string code in new[] { "auto", "zh-CN", "en", "ja" })
+        {
+            string c = code;
+            langSub.Items.Add(ThemeManager.MakeMenuItem(LanguageEngine.TargetName(c), () => TargetLanguageRequested?.Invoke(c), true, _settings.TargetLanguage == c));
+        }
+        menu.Items.Add(langSub);
+        menu.Items.Add(ThemeManager.MakeMenuItem("管理搜索与 Agent…", () => (AgentSettingsRequested ?? SettingsRequested)?.Invoke(), icon: "settings"));
+        menu.IsOpen = true;
     }
 
     private void OnPolishStyleRightClick(object sender, MouseButtonEventArgs e)
@@ -795,8 +1146,16 @@ public partial class ReaderCardWindow : Window
     {
         var menu = new ContextMenu { PlacementTarget = BtnCopy, Placement = PlacementMode.Top };
         menu.Items.Add(ThemeManager.MakeMenuItem("复制结果", () => CopyText(false)));
+        if (_sources.Count > 0)
+        {
+            menu.Items.Add(ThemeManager.MakeMenuItem("复制结果与参考来源", () =>
+            {
+                string refs = string.Join("\n", _sources.Select(s => string.IsNullOrWhiteSpace(s.Url) ? $"{s.Index}. {s.Title}" : $"{s.Index}. [{s.Title}]({s.Url})"));
+                CopyRaw(_answerText + "\n\n## 参考来源\n" + refs, "已复制结果与参考来源");
+            }));
+        }
         menu.Items.Add(ThemeManager.MakeMenuItem("复制双语", () => CopyText(true), shortcut: "Ctrl+Shift+C"));
-        menu.Items.Add(ThemeManager.MakeMenuItem("复制原文", () => { try { WpfClipboard.SetText(_sourceText); MetaStatusText.Text = "已复制原文"; } catch { } }));
+        menu.Items.Add(ThemeManager.MakeMenuItem("复制原文", () => CopyRaw(_sourceText, "已复制原文")));
         menu.IsOpen = true;
         e.Handled = true;
     }

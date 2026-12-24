@@ -308,12 +308,12 @@ public static class AcademicMarkdownRenderer
                 var sec = new Section
                 {
                     BorderBrush = ThemeManager.Brush("Accent.Primary"),
-                    BorderThickness = new Thickness(2.5, 0, 0, 0),
-                    Padding = new Thickness(11, 6, 8, 2),
-                    Margin = new Thickness(0, 2, 0, 11),
-                    Background = ThemeManager.Brush("Surface.Subtle")
+                    BorderThickness = new Thickness(3, 0, 0, 0),
+                    Padding = new Thickness(12, 8, 10, 4),
+                    Margin = new Thickness(0, 2, 0, 12),
+                    Background = ThemeManager.Brush("Reasoning.Surface")
                 };
-                AddBlocks(sec.Blocks, quote, width - 26, fontSize, lineHeight, onFormulaClick);
+                AddBlocks(sec.Blocks, quote, width - 28, fontSize, lineHeight, onFormulaClick);
                 target.Add(sec);
                 continue;
             }

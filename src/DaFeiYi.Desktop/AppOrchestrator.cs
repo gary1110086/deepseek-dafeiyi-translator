@@ -25,6 +25,9 @@ namespace DaFeiYi.Desktop;
 public sealed class AppOrchestrator : IDisposable
 {
     private readonly DeepSeekApiProvider _api = new();
+    private readonly SearchToolkit _searchToolkit = new();
+    private readonly ExplainAgentRunner _explainRunner;
+    private readonly ExternalAgentDispatcher _agentDispatcher;
     private readonly HistoryStore _history;
     private readonly TermStore _terms;
     private readonly ReadingStore _savedReading;
@@ -82,6 +85,8 @@ public sealed class AppOrchestrator : IDisposable
     {
         _settings = settings;
         _settingsPath = settingsPath ?? LocalVault.SettingsPath;
+        _explainRunner = new ExplainAgentRunner(_searchToolkit);
+        _agentDispatcher = new ExternalAgentDispatcher(_explainRunner, _api);
         _history = new HistoryStore(historyPath ?? LocalVault.HistoryPath);
         _terms = new TermStore(termsPath ?? LocalVault.TermsPath);
         _savedReading = new ReadingStore(readingPath ?? LocalVault.ReadingPath);
@@ -134,11 +139,14 @@ public sealed class AppOrchestrator : IDisposable
             SaveQuietly();
             _ = RequestAsync(TranslateMode.Polish, null);
         };
+        Capsule.ExplainWithStrategyRequested += (strategy, agentId) => ChangeExplainStrategy(strategy, agentId, forceRun: true);
         Capsule.JoinRequested += JoinReadingCurrent;
 
         Reader.ModeRequested += m => _ = RequestAsync(m, null);
         Reader.TargetLanguageRequested += ChangeTargetLanguage;
         Reader.PolishStyleRequested += ChangePolishStyle;
+        Reader.ExplainStrategyRequested += (strategy, agentId) => ChangeExplainStrategy(strategy, agentId, forceRun: true);
+        Reader.AgentSettingsRequested += () => OpenSettingsTab("agent");
         Reader.ThemeRequested += ChangeTheme;
         Reader.FontFamilyRequested += font =>
         {
@@ -231,6 +239,7 @@ public sealed class AppOrchestrator : IDisposable
     private void ApplyUiState()
     {
         Capsule.SetPolishStyle(_settings.PolishStyle);
+        Capsule.SetExplainAgents(_settings.ExplainStrategy, _settings.ActiveAgentId, _settings.Agents);
         Reader.ApplySettings(_settings);
         Reader.SetRecent(_history.Recent);
         RefreshTerms();
@@ -407,6 +416,24 @@ public sealed class AppOrchestrator : IDisposable
         Reader.ApplySettings(_settings); SaveQuietly();
         if (Reader.IsVisible && !_readingFocused && !string.IsNullOrWhiteSpace(_selectedText))
             _ = RequestAsync(TranslateMode.Polish, null);
+    }
+
+    private void ChangeExplainStrategy(string strategy, string? agentId, bool forceRun)
+    {
+        _settings.ExplainStrategy = ExplainStrategy.Normalize(strategy);
+        if (!string.IsNullOrWhiteSpace(agentId)) _settings.ActiveAgentId = agentId;
+        _settings.Normalize();
+        Capsule.SetExplainAgents(_settings.ExplainStrategy, _settings.ActiveAgentId, _settings.Agents);
+        Reader.ApplySettings(_settings);
+        SaveQuietly();
+        if (forceRun && !_readingFocused && !string.IsNullOrWhiteSpace(_selectedText))
+            _ = RequestAsync(TranslateMode.Explain, null, forceRefresh: true);
+    }
+
+    private void OpenSettingsTab(string tab)
+    {
+        OpenSettings();
+        if (tab == "trig") _settingsWin?.SelectTriggerTab();
     }
 
     private void OpenReader()
@@ -767,6 +794,9 @@ public sealed class AppOrchestrator : IDisposable
         LeaveReading(); _readingRetry = false; Reader.SetRecovery(false, false);
         _selVersion++; _pendingAt = 0; CancelRequest();
         _selectedText = r.Source; _selectedImage = null; SetConversation(r); Capsule.Hide();
+        Reader.ClearReasoning();
+        Reader.SetSources(r.Sources);
+        if (!string.IsNullOrWhiteSpace(r.TraceSummary)) Reader.FinishActivitySummary(r.TraceSummary);
         Reader.SetSource(r.Source); Reader.SelectMode(r.Mode); Reader.SetAnswer(r.Transcript());
         Reader.SetBusy(false, $"本地缓存 · {r.Model}");
         Orb.SetStatus("success", "已打开历史", 2500);
@@ -793,6 +823,7 @@ public sealed class AppOrchestrator : IDisposable
         if (mode != TranslateMode.Followup)
         {
             Reader.ClearReasoning();
+            Reader.ClearSources();
             Reader.SelectMode(mode);
             Reader.SetSource(_selectedText, _sourceHealedPdf);
             Reader.SetCanReplace(Win32Native.CanReplaceTarget(_replaceTargetHwnd));
@@ -800,9 +831,14 @@ public sealed class AppOrchestrator : IDisposable
         }
         Capsule.Hide();
 
-        if (!forceRefresh && mode != TranslateMode.Followup && _history.TryGet(snap, _selectedText, mode, out var cached, termRef) && cached is not null)
+        bool isLiveExplain = mode == TranslateMode.Explain && snap.TransientImage is null
+            && ExplainStrategy.Normalize(snap.ExplainStrategy) is ExplainStrategy.Search or ExplainStrategy.Agent;
+
+        if (!forceRefresh && !isLiveExplain && mode != TranslateMode.Followup && _history.TryGet(snap, _selectedText, mode, out var cached, termRef) && cached is not null)
         {
             CancelRequest(); SetConversation(cached);
+            Reader.SetSources(cached.Sources);
+            if (!string.IsNullOrWhiteSpace(cached.TraceSummary)) Reader.FinishActivitySummary(cached.TraceSummary);
             Reader.SetAnswer(cached.Transcript());
             Reader.SetBusy(false, $"本地缓存 · {LanguageEngine.DirectionMeta(snap, _selectedText, mode)}");
             ShowReader(); if (hidden) Win32Native.Place(Reader, _anchor);
@@ -815,19 +851,32 @@ public sealed class AppOrchestrator : IDisposable
         List<Dictionary<string, string>>? histCopy = mode == TranslateMode.Followup
             ? _conversation.Select(m => new Dictionary<string, string>(m)).ToList() : null;
 
-        Reader.SetAnswer(header + (mode == TranslateMode.Followup ? "思考中…" : "连接中…"));
-        Reader.SetBusy(true, $"{PromptEngine.ProviderCaption(snap)} · 生成中…");
+        string busyHint = mode == TranslateMode.Followup
+            ? "思考中…"
+            : isLiveExplain
+                ? (snap.ExplainStrategy == ExplainStrategy.Agent ? $"正在派发给「{snap.ResolveActiveAgent().Name}」…" : "正在联网检索与查证…")
+                : "连接中…";
+        Reader.SetAnswer(header + busyHint);
+        Reader.SetBusy(true, $"{PromptEngine.ProviderCaption(snap)} · {(isLiveExplain ? LanguageEngine.DirectionMeta(snap, _selectedText, mode) : "生成中…")}");
         ShowReader(); if (hidden) Win32Native.Place(Reader, _anchor);
-        Orb.SetStatus("thinking", mode == TranslateMode.Polish ? "润色中" : "翻译中", 0);
+        Orb.SetStatus("thinking", mode == TranslateMode.Polish ? "润色中" : isLiveExplain ? "查证中" : "翻译中", 0);
+
+        var liveSources = new List<SearchSource>();
+        int traceCount = 0;
 
         await StreamToReaderAsync(
-            new AiRequest(snap, input, mode, histCopy, termRef),
+            new AiRequest(snap, input, mode, histCopy, termRef, q => _terms.BuildReference(q)),
             id => !_disposed && _generation.IsCurrent(id),
             header,
+            liveSources,
+            () => traceCount++,
             (answer, sec) =>
             {
+                string summary = BuildTraceSummary(snap, mode, traceCount, liveSources.Count, sec);
+                if (!string.IsNullOrEmpty(summary)) Reader.FinishActivitySummary(summary);
                 Reader.SetAnswer(header + answer);
-                Reader.SetBusy(false, $"{PromptEngine.ProviderCaption(snap)} · {LanguageEngine.DirectionMeta(snap, _selectedText, mode)} · {sec:0.0}s");
+                string metaTail = liveSources.Count > 0 ? $" · {liveSources.Count} 来源 · {sec:0.0}s" : $" · {sec:0.0}s";
+                Reader.SetBusy(false, $"{PromptEngine.ProviderCaption(snap)} · {LanguageEngine.DirectionMeta(snap, _selectedText, mode)}{metaTail}");
                 Reader.SetVisualState("success");
                 if (mode == TranslateMode.Followup)
                 {
@@ -837,7 +886,7 @@ public sealed class AppOrchestrator : IDisposable
                 }
                 else
                 {
-                    var stored = _history.Store(snap, _selectedText, mode, answer, termRef);
+                    var stored = _history.Store(snap, _selectedText, mode, answer, termRef, liveSources, summary);
                     if (stored is not null) SetConversation(stored);
                 }
                 Reader.SetRecent(_history.Recent);
@@ -854,7 +903,44 @@ public sealed class AppOrchestrator : IDisposable
             });
     }
 
-    private async Task StreamToReaderAsync(AiRequest req, Func<int, bool> isCurrent, string? prefix, Action<string, double> onDone, Action onCancel, Action<string, string> onError)
+    private static string BuildTraceSummary(AppSettings s, string mode, int traceCount, int sourceCount, double sec)
+    {
+        if (mode != TranslateMode.Explain || (traceCount == 0 && sourceCount == 0)) return "";
+        string strat = ExplainStrategy.Normalize(s.ExplainStrategy);
+        string srcPart = sourceCount > 0 ? $" · {sourceCount} 条来源" : "";
+        if (strat == ExplainStrategy.Agent)
+            return $"🤖 已由「{s.ResolveActiveAgent().Name}」完成{srcPart} · {sec:0.0}s";
+        if (strat == ExplainStrategy.Search)
+            return $"🌐 已联网查证{srcPart} · {sec:0.0}s";
+        return "";
+    }
+
+    private IAsyncEnumerable<AiStreamChunk> ResolveStream(AiRequest req, CancellationToken ct)
+    {
+        if (req.Mode == TranslateMode.Explain && req.Settings.TransientImage is null && req.Settings.TransientReading is null)
+        {
+            string strat = ExplainStrategy.Normalize(req.Settings.ExplainStrategy);
+            if (strat == ExplainStrategy.Agent)
+            {
+                var agent = req.Settings.ResolveActiveAgent();
+                if (agent.Kind == AgentKind.BuiltIn && req.Settings.Service == "web")
+                {
+                    var webSnap = req.Settings.Clone();
+                    webSnap.ExplainStrategy = ExplainStrategy.Search;
+                    if (!string.IsNullOrWhiteSpace(agent.SystemPrompt)) webSnap.ExplainPrompt = agent.SystemPrompt;
+                    return EnsureWeb().StreamAsync(req with { Settings = webSnap }, ct);
+                }
+                return _agentDispatcher.StreamAsync(req, agent, ct);
+            }
+            if (strat == ExplainStrategy.Search && req.Settings.Service != "web")
+                return _explainRunner.StreamAsync(req, null, ct);
+        }
+        return req.Settings.Service == "web"
+            ? EnsureWeb().StreamAsync(req, ct)
+            : _api.StreamAsync(req, ct);
+    }
+
+    private async Task StreamToReaderAsync(AiRequest req, Func<int, bool> isCurrent, string? prefix, List<SearchSource>? liveSources, Action? onTrace, Action<string, double> onDone, Action onCancel, Action<string, string> onError)
     {
         CancelRequest();
         int id = _generation.Next();
@@ -869,13 +955,26 @@ public sealed class AppOrchestrator : IDisposable
 
         try
         {
-            var stream = req.Settings.Service == "web"
-                ? EnsureWeb().StreamAsync(req, cts.Token)
-                : _api.StreamAsync(req, cts.Token);
+            var stream = ResolveStream(req, cts.Token);
 
             await foreach (AiStreamChunk chunk in stream.ConfigureAwait(true))
             {
                 if (!isCurrent(id)) break;
+                if (chunk.Kind == StreamKind.Trace && chunk.Trace is not null)
+                {
+                    reasoningStarted = true;
+                    onTrace?.Invoke();
+                    Reader.UpsertTraceStep(chunk.Trace, sw.Elapsed.TotalSeconds);
+                    if (chunk.Trace.State == "running")
+                        Orb.SetStatus("thinking", chunk.Trace.Label.Length > 8 ? chunk.Trace.Label[..8] : chunk.Trace.Label, 0);
+                    continue;
+                }
+                if (chunk.Kind == StreamKind.Source && chunk.Source is not null)
+                {
+                    liveSources?.Add(chunk.Source);
+                    Reader.AddSource(chunk.Source);
+                    continue;
+                }
                 if (chunk.Kind == StreamKind.Reasoning)
                 {
                     if (!reasoningStarted)
@@ -1109,6 +1208,8 @@ public sealed class AppOrchestrator : IDisposable
         await StreamToReaderAsync(
             new AiRequest(snap, question, TranslateMode.Reading),
             id => !_disposed && _generation.IsCurrent(id) && _reading.Version == mat.Version,
+            null,
+            null,
             null,
             (answer, sec) =>
             {

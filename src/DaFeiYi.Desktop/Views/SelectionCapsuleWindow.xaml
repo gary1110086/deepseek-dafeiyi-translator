@@ -31,7 +31,7 @@
                     Background="{DynamicResource Accent.Primary}" Foreground="{DynamicResource Accent.Foreground}"
                     FontWeight="SemiBold" ToolTip="翻译选区 · Ctrl+1" Click="OnTranslate" />
             <Button x:Name="BtnExplain" Content="解" Style="{StaticResource CapsuleButton}" Margin="3,0,0,0"
-                    ToolTip="解释选区 · Ctrl+2" Click="OnExplain" />
+                    ToolTip="解释选区 · Ctrl+2（右键选联网查证 / 派发 Agent）" Click="OnExplain" PreviewMouseRightButtonUp="OnExplainRightClick" />
             <Button x:Name="BtnPolish" Content="润" Style="{StaticResource CapsuleButton}" Margin="3,0,0,0"
                     ToolTip="润色优化（保持原语言）· 右键选风格" Click="OnPolish" PreviewMouseRightButtonUp="OnPolishRightClick" />
             <Border Width="1" Height="16" Margin="5,0,4,0" Background="{DynamicResource Border.Hairline}" />
