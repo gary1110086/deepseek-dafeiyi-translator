@@ -4,13 +4,34 @@ using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using DaFeiYi.Core;
 
 namespace DaFeiYi.Providers;
 
 public sealed class ExplainAgentRunner
 {
-    private const int MaxToolRounds = 4;
+    private const int MaxToolCallRounds = 2;
+
+    private static readonly Regex LeakedToolBlockRegex = new(
+        @"<[\|｜]\s*DSML\s*[\|｜]\s*(?:calls|function_calls)\b[^>]*>[\s\S]*?(?:</[\|｜]\s*DSML\s*[\|｜]\s*(?:calls|function_calls)\s*>|$)"
+        + @"|<[\|｜]\s*DSML\s*[\|｜]\s*invoke\b[^>]*>[\s\S]*?(?:</[\|｜]\s*DSML\s*[\|｜]\s*invoke\s*>|$)"
+        + @"|</?[\|｜]\s*DSML\s*[\|｜][^>]*>"
+        + @"|<(?:tool_call|function_calls)\b[^>]*>[\s\S]*?(?:</(?:tool_call|function_calls)>|$)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public static bool ContainsLeakedToolMarkup(string? text) =>
+        !string.IsNullOrEmpty(text) && (text.Contains("DSML", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("<tool_call", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("<function_calls", StringComparison.OrdinalIgnoreCase))
+        && LeakedToolBlockRegex.IsMatch(text);
+
+    public static string StripLeakedToolMarkup(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        string cleaned = LeakedToolBlockRegex.Replace(text, "");
+        return Regex.Replace(cleaned, @"\n{3,}", "\n\n").Trim();
+    }
 
     private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
@@ -71,16 +92,16 @@ public sealed class ExplainAgentRunner
                 if (!string.Equals(h.GetValueOrDefault("role"), "system", StringComparison.OrdinalIgnoreCase))
                     messages.Add(new Dictionary<string, object> { ["role"] = h["role"], ["content"] = h["content"] });
         }
-        messages.Add(new Dictionary<string, object> { ["role"] = "user", ["content"] = req.InputText });
+        messages.Add(new Dictionary<string, object> { ["role"] = "user", ["content"] = "请解释以下选中内容：\n" + req.InputText });
 
         var tools = BuildToolsSchema(includeAcademic, allowPageRead, hasTermLookup);
         var collectedSources = new List<SearchSource>();
+        var extraNotes = new List<string>();
         var seenUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (int round = 0; round < MaxToolRounds; round++)
+        for (int round = 0; round < MaxToolCallRounds; round++)
         {
-            bool allowTools = round < MaxToolRounds - 1;
-            string payload = BuildPayload(s, messages, allowTools ? tools : null);
+            string payload = BuildPayload(s, messages, tools);
             HttpResponseMessage resp;
             try
             {
@@ -95,7 +116,7 @@ public sealed class ExplainAgentRunner
             }
 
             // Graceful fallback: endpoint rejects tools with HTTP 400 / 422 -> RAG pre-retrieval
-            if (round == 0 && allowTools && resp.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
+            if (round == 0 && resp.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
             {
                 resp.Dispose();
                 await foreach (var fbChunk in RunRagFallbackAsync(req, specialist, endpoint, includeAcademic, collectedSources, seenUrls, timeoutSec, timeout.Token, ct).ConfigureAwait(false))
@@ -121,7 +142,7 @@ public sealed class ExplainAgentRunner
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException($"联网解释超时（>{timeoutSec} 秒），请稍后重试。"); }
                     var (c, r, tcs, fr) = ParseNonStreamJson(raw);
                     if (r.Length > 0) { roundReasoning.Append(r); yield return new AiStreamChunk(StreamKind.Reasoning, r); }
-                    if (c.Length > 0) { roundContent.Append(c); if (tcs.Count == 0) yield return new AiStreamChunk(StreamKind.Content, c); }
+                    if (c.Length > 0) roundContent.Append(c);
                     foreach (var kv in tcs) toolCalls[kv.Key] = kv.Value;
                     finishReason = fr;
                     streamDone = true;
@@ -148,7 +169,8 @@ public sealed class ExplainAgentRunner
                             if (data == "[DONE]") { streamDone = true; break; }
                             var (c, r, fr) = ParseSseDelta(data, toolCalls);
                             if (r.Length > 0) { roundReasoning.Append(r); yield return new AiStreamChunk(StreamKind.Reasoning, r); }
-                            if (c.Length > 0) { roundContent.Append(c); if (toolCalls.Count == 0) yield return new AiStreamChunk(StreamKind.Content, c); }
+                            // Buffer content on tool-enabled rounds so pre-tool narration or raw DSML never leaks into the answer card
+                            if (c.Length > 0) roundContent.Append(c);
                             if (!string.IsNullOrEmpty(fr)) finishReason = fr;
                         }
                         else if (line.StartsWith("data:", StringComparison.Ordinal))
@@ -166,14 +188,22 @@ public sealed class ExplainAgentRunner
             if (!streamDone && toolCalls.Count == 0)
                 throw new InvalidDataException("连接在生成完成前断开，可点击重试。");
 
-            if (toolCalls.Count == 0 || !allowTools)
+            if (toolCalls.Count == 0)
             {
-                if (roundContent.Length == 0 && finishReason != "tool_calls")
-                    throw new InvalidDataException("服务未返回可显示的解释内容。");
-                yield break;
+                string rawText = roundContent.ToString();
+                if (!ContainsLeakedToolMarkup(rawText))
+                {
+                    string clean = rawText.Trim();
+                    if (clean.Length == 0 && finishReason != "tool_calls")
+                        throw new InvalidDataException("服务未返回可显示的解释内容。");
+                    if (clean.Length > 0) yield return new AiStreamChunk(StreamKind.Content, clean);
+                    yield break;
+                }
+                // Model leaked raw <｜DSML｜calls> markup instead of structured tool_calls: recover via clean tool-free synthesis
+                break;
             }
 
-            // Append assistant message with tool_calls (preserving reasoning_content when present)
+            // Append assistant message with tool_calls (omitting pre-tool narration so it isn't reinforced)
             var callList = toolCalls.Values.Select(tc => new Dictionary<string, object>
             {
                 ["id"] = string.IsNullOrWhiteSpace(tc.Id) ? "call_" + Guid.NewGuid().ToString("N")[..8] : tc.Id,
@@ -188,14 +218,14 @@ public sealed class ExplainAgentRunner
             var assistantMsg = new Dictionary<string, object>
             {
                 ["role"] = "assistant",
-                ["content"] = roundContent.Length > 0 ? roundContent.ToString() : "",
+                ["content"] = "",
                 ["tool_calls"] = callList
             };
             if (roundReasoning.Length > 0) assistantMsg["reasoning_content"] = roundReasoning.ToString();
             messages.Add(assistantMsg);
 
             // Emit running traces & execute tool calls in parallel
-            var execTasks = new List<(string CallId, string StepId, string Icon, string Label, string QuerySummary, Task<(string ToolJson, List<SearchSource> NewSources, string StatusText, bool Warn)> Work)>();
+            var execTasks = new List<(string CallId, string StepId, string FnName, string Icon, string Label, string QuerySummary, Task<(string ToolJson, List<SearchSource> NewSources, string StatusText, bool Warn)> Work)>();
             int stepSeq = 0;
             foreach (var call in callList)
             {
@@ -206,7 +236,7 @@ public sealed class ExplainAgentRunner
                 string stepId = $"r{round}_s{stepSeq++}";
                 var (icon, label, detail) = DescribeToolCall(fnName, fnArgs);
                 yield return new AiStreamChunk(StreamKind.Trace, "", null, new AgentTraceEvent(stepId, icon, label, detail, "running"));
-                execTasks.Add((callId, stepId, icon, label, detail, ExecuteToolAsync(fnName, fnArgs, req, timeout.Token)));
+                execTasks.Add((callId, stepId, fnName, icon, label, detail, ExecuteToolAsync(fnName, fnArgs, req, timeout.Token)));
             }
 
             try { await Task.WhenAll(execTasks.Select(t => t.Work)).ConfigureAwait(false); }
@@ -228,6 +258,9 @@ public sealed class ExplainAgentRunner
                     yield return new AiStreamChunk(StreamKind.Source, "", indexed, null);
                 }
 
+                if (!warn && item.FnName is "fetch_webpage" or "lookup_terms" && !string.IsNullOrWhiteSpace(toolJson) && extraNotes.Count < 4)
+                    extraNotes.Add($"[{item.Label}] {toolJson}");
+
                 // Rewrite toolJson with assigned global citation indices when sources were produced
                 string finalToolPayload = numbered.Count > 0 ? SerializeNumberedHits(numbered) : toolJson;
                 yield return new AiStreamChunk(StreamKind.Trace, "", null,
@@ -241,6 +274,10 @@ public sealed class ExplainAgentRunner
                 });
             }
         }
+
+        // Clean tool-free final synthesis: zero tools schema & zero role=tool history so models never emit raw <｜DSML｜calls>
+        await foreach (var synChunk in StreamCleanSynthesisAsync(req, specialist, endpoint, collectedSources, extraNotes, timeoutSec, timeout.Token, ct).ConfigureAwait(false))
+            yield return synChunk;
     }
 
     private async IAsyncEnumerable<AiStreamChunk> RunRagFallbackAsync(
@@ -275,10 +312,25 @@ public sealed class ExplainAgentRunner
 
         yield return new AiStreamChunk(StreamKind.Trace, "", null,
             new AgentTraceEvent("rag-web", "🔍", "联网检索",
-                collected.Count > 0 ? $"命中 {collected.Count} 条参考来源" : "暂未命中实时结果，已切回模型原理解释",
+                collected.Count > 0 ? $"命中 {collected.Count} 条" : "暂未命中，已切回模型解释",
                 collected.Count > 0 ? "done" : "warn"));
 
-        var sb = new StringBuilder(req.InputText);
+        await foreach (var synChunk in StreamCleanSynthesisAsync(req, specialist, endpoint, collected, [], timeoutSec, timeoutToken, userCt).ConfigureAwait(false))
+            yield return synChunk;
+    }
+
+    private async IAsyncEnumerable<AiStreamChunk> StreamCleanSynthesisAsync(
+        AiRequest req,
+        AgentProfile? specialist,
+        Uri endpoint,
+        List<SearchSource> collected,
+        List<string> extraNotes,
+        int timeoutSec,
+        CancellationToken timeoutToken,
+        [EnumeratorCancellation] CancellationToken userCt)
+    {
+        var sb = new StringBuilder("请解释以下选中内容：\n");
+        sb.Append(req.InputText);
         if (collected.Count > 0)
         {
             sb.Append("\n\n<retrieved_sources>\n");
@@ -286,8 +338,15 @@ public sealed class ExplainAgentRunner
                 sb.Append($"[{src.Index}] ({src.KindLabel}) {src.Title} — {src.Domain} {src.Meta}\n{src.Snippet}\n\n");
             sb.Append("</retrieved_sources>");
         }
+        if (extraNotes.Count > 0)
+        {
+            sb.Append("\n\n<supplementary_notes>\n");
+            foreach (var note in extraNotes) sb.AppendLine(note);
+            sb.Append("</supplementary_notes>");
+        }
 
-        string sys = PromptEngine.BuildSearchExplainSystemPrompt(req.Settings, req.InputText, specialist, req.TermReference);
+        string sys = PromptEngine.BuildSearchExplainSystemPrompt(req.Settings, req.InputText, specialist, req.TermReference)
+            + "\n检索阶段已结束，当前不提供外部工具。请直接输出面向用户的最终结构化解释，严禁输出检索旁白或任何工具调用/XML/DSML 标记。";
         var messages = new List<Dictionary<string, object>>
         {
             new() { ["role"] = "system", ["content"] = sys }
@@ -324,8 +383,9 @@ public sealed class ExplainAgentRunner
                 catch (OperationCanceledException) when (!userCt.IsCancellationRequested) { throw new TimeoutException($"联网解释超时（>{timeoutSec} 秒），请稍后重试。"); }
                 var (c, r, _, _) = ParseNonStreamJson(raw);
                 if (r.Length > 0) yield return new AiStreamChunk(StreamKind.Reasoning, r);
-                if (string.IsNullOrWhiteSpace(c)) throw new InvalidDataException("服务未返回可显示的解释内容。");
-                yield return new AiStreamChunk(StreamKind.Content, c);
+                string cleanJson = StripLeakedToolMarkup(c);
+                if (string.IsNullOrWhiteSpace(cleanJson)) throw new InvalidDataException("服务未返回可显示的解释内容。");
+                yield return new AiStreamChunk(StreamKind.Content, cleanJson);
                 yield break;
             }
 
@@ -333,7 +393,8 @@ public sealed class ExplainAgentRunner
             using var reader = new StreamReader(stream, Encoding.UTF8);
             var frame = new StringBuilder();
             var dummy = new SortedDictionary<int, ToolCallAcc>();
-            bool done = false, gotText = false;
+            bool done = false, gotText = false, suppressMarkup = false;
+            var pendingHold = new StringBuilder();
             while (true)
             {
                 string? line;
@@ -348,7 +409,31 @@ public sealed class ExplainAgentRunner
                     if (data == "[DONE]") { done = true; break; }
                     var (c, r, _) = ParseSseDelta(data, dummy);
                     if (r.Length > 0) yield return new AiStreamChunk(StreamKind.Reasoning, r);
-                    if (c.Length > 0) { gotText = true; yield return new AiStreamChunk(StreamKind.Content, c); }
+                    if (c.Length > 0 && !suppressMarkup)
+                    {
+                        pendingHold.Append(c);
+                        string buf = pendingHold.ToString();
+                        int dsmlIdx = FindMarkupStart(buf);
+                        if (dsmlIdx >= 0)
+                        {
+                            if (dsmlIdx > 0)
+                            {
+                                string safeHead = buf[..dsmlIdx];
+                                gotText = true;
+                                yield return new AiStreamChunk(StreamKind.Content, safeHead);
+                            }
+                            pendingHold.Clear();
+                            suppressMarkup = true;
+                        }
+                        else if (buf.Length > 20)
+                        {
+                            int flushLen = buf.Length - 16;
+                            string safe = buf[..flushLen];
+                            pendingHold.Remove(0, flushLen);
+                            gotText = true;
+                            yield return new AiStreamChunk(StreamKind.Content, safe);
+                        }
+                    }
                 }
                 else if (line.StartsWith("data:", StringComparison.Ordinal))
                 {
@@ -360,8 +445,24 @@ public sealed class ExplainAgentRunner
                 throw new TimeoutException($"联网解释超时（>{timeoutSec} 秒），请稍后重试。");
             userCt.ThrowIfCancellationRequested();
             if (!done) throw new InvalidDataException("连接在生成完成前断开，可点击重试。");
+            if (!suppressMarkup && pendingHold.Length > 0)
+            {
+                string tail = StripLeakedToolMarkup(pendingHold.ToString());
+                if (tail.Length > 0) { gotText = true; yield return new AiStreamChunk(StreamKind.Content, tail); }
+            }
             if (!gotText) throw new InvalidDataException("服务未返回可显示的解释内容。");
         }
+    }
+
+    private static int FindMarkupStart(string s)
+    {
+        int best = -1;
+        foreach (string marker in new[] { "<｜DSML", "<|DSML", "<tool_call", "<function_calls" })
+        {
+            int idx = s.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0 && (best < 0 || idx < best)) best = idx;
+        }
+        return best;
     }
 
     private async Task<(string ToolJson, List<SearchSource> NewSources, string StatusText, bool Warn)> ExecuteToolAsync(

@@ -606,4 +606,120 @@ public sealed class ProviderTests
         Assert.Contains("PREV_HISTORY_MARKER", ragPayload);
         Assert.Equal("JSON 降级成功", out2.ToString());
     }
+
+    [Fact(DisplayName = "联网解绝不泄漏工具调用前旁白或原始 DSML 标记，并在末轮走纯净无工具汇总")]
+    public async Task ExplainAgentRunnerNeverLeaksNarrationOrDsmlMarkup()
+    {
+        // Unit check DSML / tool_call sanitizer
+        string dirty = "准备调用\n<｜DSML｜calls>\n<｜DSML｜invoke name=\"academic_search\">\n<｜DSML｜parameter name=\"query\">AHB</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜calls>\n> **核心结论**：AMBA AHB 总线 [1]。";
+        Assert.True(ExplainAgentRunner.ContainsLeakedToolMarkup(dirty));
+        string cleaned = ExplainAgentRunner.StripLeakedToolMarkup(dirty);
+        Assert.DoesNotContain("DSML", cleaned);
+        Assert.Contains("AMBA AHB", cleaned);
+
+        // End-to-end: Round 0 & Round 1 emit pre-tool narration + tool_calls; Round 2 must be clean tool-free synthesis
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        string finalReqBody = "";
+
+        var serverTask = Task.Run(async () =>
+        {
+            using (var c1 = await listener.AcceptTcpClientAsync())
+            using (var st1 = c1.GetStream())
+            {
+                _ = await ReadHttpRequestAsync(st1);
+                string sse1 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    + "data: {\"choices\":[{\"delta\":{\"content\":\"我先检索一下 AHB。\"}}]}\n\n"
+                    + "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"web_search\",\"arguments\":\"{\\\"query\\\":\\\"AMBA AHB\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                    + "data: [DONE]\n\n";
+                await st1.WriteAsync(Encoding.UTF8.GetBytes(sse1));
+            }
+            using (var c2 = await listener.AcceptTcpClientAsync())
+            using (var st2 = c2.GetStream())
+            {
+                _ = await ReadHttpRequestAsync(st2);
+                string sse2 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    + "data: {\"choices\":[{\"delta\":{\"content\":\"搜索结果不理想，我再查一次。\"}}]}\n\n"
+                    + "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c2\",\"type\":\"function\",\"function\":{\"name\":\"web_search\",\"arguments\":\"{\\\"query\\\":\\\"AMBA AHB HREADY\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                    + "data: [DONE]\n\n";
+                await st2.WriteAsync(Encoding.UTF8.GetBytes(sse2));
+            }
+            using (var c3 = await listener.AcceptTcpClientAsync())
+            using (var st3 = c3.GetStream())
+            {
+                finalReqBody = await ReadHttpRequestAsync(st3);
+                string sse3 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    + "data: {\"choices\":[{\"delta\":{\"content\":\"> **核心结论**：AHB 是 ARM AMBA 高性能片上总线 [1]。\"}}]}\n\n"
+                    + "data: [DONE]\n\n";
+                await st3.WriteAsync(Encoding.UTF8.GetBytes(sse3));
+            }
+        });
+
+        var searchStub = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"results":[{"title":"AMBA AHB Spec","url":"https://developer.arm.com/documentation/ihi0033","content":"AMBA AHB pipelined bus protocol."}]}""", Encoding.UTF8, "application/json")
+        });
+        var runner = new ExplainAgentRunner(new SearchToolkit(searchStub));
+        var cfg = new AppSettings
+        {
+            ApiKey = "test-key",
+            BaseUrl = $"http://127.0.0.1:{port}/v1",
+            Model = "deepseek-flash",
+            SearchEngine = SearchEngineKind.Tavily,
+            SearchApiKey = "tvly-test"
+        };
+
+        var outText = new StringBuilder();
+        await foreach (var ch in runner.StreamAsync(new AiRequest(cfg, "AHB", TranslateMode.Explain), null, CancellationToken.None))
+            if (ch.Kind == StreamKind.Content) outText.Append(ch.Delta);
+        await serverTask;
+
+        string finalAns = outText.ToString();
+        Assert.DoesNotContain("我先检索一下", finalAns);
+        Assert.DoesNotContain("搜索结果不理想", finalAns);
+        Assert.DoesNotContain("DSML", finalAns);
+        Assert.Contains("AMBA 高性能片上总线 [1]", finalAns);
+        // Final synthesis round must be tool-free (no tools schema & no role=tool messages) to prevent DSML leaks
+        Assert.DoesNotContain("\"tools\"", finalReqBody);
+        Assert.DoesNotContain("\"role\":\"tool\"", finalReqBody);
+        Assert.Contains("retrieved_sources", finalReqBody);
+        Assert.Contains("AMBA AHB Spec", finalReqBody);
+
+        // Recovery test: if model leaks raw <｜DSML｜calls> on a tool-enabled round with empty tool_calls, recover via clean synthesis
+        using var l2 = new TcpListener(IPAddress.Loopback, 0);
+        l2.Start();
+        int p2 = ((IPEndPoint)l2.LocalEndpoint).Port;
+        var s2 = Task.Run(async () =>
+        {
+            using (var c1 = await l2.AcceptTcpClientAsync())
+            using (var st1 = c1.GetStream())
+            {
+                _ = await ReadHttpRequestAsync(st1);
+                string leaked = "让我查一下\\n<｜DSML｜calls>\\n<｜DSML｜invoke name=\\\"academic_search\\\">\\n</｜DSML｜invoke>\\n</｜DSML｜calls>";
+                string sse1 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    + $"data: {{\"choices\":[{{\"delta\":{{\"content\":\"{leaked}\"}}}}]}}\n\n"
+                    + "data: [DONE]\n\n";
+                await st1.WriteAsync(Encoding.UTF8.GetBytes(sse1));
+            }
+            using (var c2 = await l2.AcceptTcpClientAsync())
+            using (var st2 = c2.GetStream())
+            {
+                _ = await ReadHttpRequestAsync(st2);
+                string sse2 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    + "data: {\"choices\":[{\"delta\":{\"content\":\"> **核心结论**：纯净汇总解释成功。\"}}]}\n\n"
+                    + "data: [DONE]\n\n";
+                await st2.WriteAsync(Encoding.UTF8.GetBytes(sse2));
+            }
+        });
+        var cfg2 = new AppSettings { ApiKey = "test-key", BaseUrl = $"http://127.0.0.1:{p2}/v1", Model = "deepseek-flash" };
+        var recovered = new StringBuilder();
+        await foreach (var ch in runner.StreamAsync(new AiRequest(cfg2, "AHB", TranslateMode.Explain), null, CancellationToken.None))
+            if (ch.Kind == StreamKind.Content) recovered.Append(ch.Delta);
+        await s2;
+
+        Assert.DoesNotContain("DSML", recovered.ToString());
+        Assert.DoesNotContain("让我查一下", recovered.ToString());
+        Assert.Contains("纯净汇总解释成功", recovered.ToString());
+    }
 }

@@ -4,10 +4,10 @@ namespace DaFeiYi.Core;
 
 public static class AppMeta
 {
-    public const string Version = "3.1.1";
+    public const string Version = "3.1.2";
     public const string ShortVersion = "3.1";
     public const string ProductName = "大肥译";
-    public const string BuildTag = "dafeiyi-v3.1.1";
+    public const string BuildTag = "dafeiyi-v3.1.2";
 }
 
 public sealed record FontPreset(string Id, string Label, string ShortLabel, string FontStack, bool IsSerif);
