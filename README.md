@@ -33,20 +33,20 @@
 ## ✨ v3.1 核心亮点
 
 ### 0. 「解」模式联网查证 & 多 Agent 调度（v3.1 新特性）
-- **三档策略无缝切换**：浮窗顶栏胶囊与划词小胶囊右键「解」一键切 **⚡ 速解**（秒回纯解释）/ **🌐 联网解**（实时网页 + arXiv / OpenAlex 学术论文查证 + 网页正文精读）/ **🤖 派发 Agent**；速解完成后底部还有一键 **「🌐 联网查证」** 快捷升级按钮。
-- **零配置检索 + 官网原生联网解锁**：API 模式下支持 DeepSeek Function Calling 多步检索（不支持 `tools` 的接口自动降级为 RAG 注入），开箱即用零 Key 网页与学术检索，也支持在设置中选配 Tavily / Brave / SearXNG（密钥经 DPAPI 加密）；DeepSeek 官网账号模式下自动联动网页原生的「联网搜索」。
-- **内置专题 + 外部 CLI / HTTP Agent 调度**：内置「学术文献调研 / 原理公式推导 / 代码报错排障」三大专题 Agent；支持一键探测本机 `PATH` 中的 `codex / claude / gemini / agy` CLI（采用安全 `ArgumentList` + UTF-8 `stdin` 投递，杜绝 Shell 注入）或接入 Ollama / OpenAI 兼容外部 HTTP Agent。
-- **高可读性学术排版**：顶部可折叠「执行轨迹与思考抽屉」实时展示每一步检索/调度并在正文输出时自动收起；首段结构化「核心结论」引文块配合 `[1][2]` 编号标注，底部展示**可点击参考来源芯片条**（单击浏览器打开，右键复制链接或 Markdown 引用，并随历史记录完整留存）。
+- **第一性原理极简切换**：浮窗顶栏胶囊与划词小胶囊右键「解」一键切 **直解**（秒回不联网）/ **联网**（实时网页 + arXiv / OpenAlex 学术论文查证 + 网页精读）/ **查论文 · 推公式 · 排报错** 与自定义 Agent；直解完成后底栏一键 **「联网查」** 立即升级查证，检索中底栏一键 **「停止」** 随时中断。
+- **免配置检索 + 官网原生联网解锁**：API 模式下支持 DeepSeek Function Calling 多步检索（不支持 `tools` 的接口自动降级为 RAG 注入），开箱即用免 Key 网页与学术检索，也支持在设置「联网与 Agent」中选配 Tavily / Brave / SearXNG（密钥经 DPAPI 加密）；DeepSeek 官网账号模式下自动联动网页原生的「联网搜索」。
+- **内置助手 + 外部 CLI / HTTP Agent 调度**：内置 **查论文 / 推公式 / 排报错** 三大专题助手；支持一键探测本机 `PATH` 中的 `codex / claude / gemini / agy` CLI（采用安全 `ArgumentList` + UTF-8 `stdin` 投递，杜绝 Shell/批处理注入）或接入 Ollama / OpenAI 兼容外部 HTTP Agent。
+- **高可读性学术排版**：顶部可折叠「执行轨迹与思考抽屉」实时展示每一步检索/调度并在正文输出时自动收起；首段结构化「核心结论」引文块配合 `[1][2]` 编号标注，底部展示**可点击来源芯片条**（单击浏览器打开，右键复制链接或 Markdown 引用，并随历史记录完整留存）。
 
 <table>
   <tr>
     <td width="47%" align="center">
-      <img src="docs/images/v3.1-explain-ocean.png" alt="v3.1 联网解 · 执行轨迹抽屉 · 核心结论卡片 · 可点击参考来源芯片" />
-      <br /><sub><b>v3.1 联网解 & 来源芯片</b>（执行轨迹折叠 · <code>[1][2]</code> 引用 · 单击直达论文与网页）</sub>
+      <img src="docs/images/v3.1-explain-ocean.png" alt="v3.1 联网查证 · 执行轨迹抽屉 · 核心结论卡片 · 可点击来源芯片" />
+      <br /><sub><b>v3.1 联网 & 来源芯片</b>（执行轨迹折叠 · <code>[1][2]</code> 引用 · 单击直达论文与网页）</sub>
     </td>
     <td width="53%" align="center">
-      <img src="docs/images/v3.1-settings-agent-ocean.png" alt="设置中心新增「搜索与 Agent」页" />
-      <br /><sub><b>搜索与 Agent 调度中心</b>（零配置网页/学术检索 · 一键探测本机 CLI Agent）</sub>
+      <img src="docs/images/v3.1-settings-agent-ocean.png" alt="设置中心「联网与 Agent」页" />
+      <br /><sub><b>联网与 Agent 调度中心</b>（免配置网页/学术检索 · 一键探测本机 CLI Agent）</sub>
     </td>
   </tr>
 </table>
@@ -124,7 +124,7 @@
 | `Ctrl + 1 / 2 / 3` | 浮窗内秒切 `译 / 解 / 润` 模式 |
 | `Ctrl + D` | 快速循环切换翻译方向（`中↔英 / →英 / →中`） |
 | `Ctrl + Shift + D` | 润色模式下开关「逐词 Diff 对比」 |
-| `Ctrl + Shift + S` / `Ctrl + Shift + A` | 浮窗内一键切换「联网解」/「派发 Agent」重跑当前解释 |
+| `Ctrl + Shift + S` / `Ctrl + Shift + A` | 浮窗内一键切换「联网」/「Agent」重跑当前解释 |
 | `Ctrl + Enter` | 一键回写替换原窗口选区（自动还原原剪贴板） |
 | `Ctrl + P` / `Ctrl + E` | 固定浮窗 / 切换紧凑与沉浸展开视图 |
 | `Ctrl + S` / `Ctrl + Shift + C` | 收藏术语 / 复制双语 |

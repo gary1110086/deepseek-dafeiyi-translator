@@ -386,7 +386,7 @@ public partial class SettingsWindow : Window
         (PageTitle.Text, PageSubtitle.Text) = tab switch
         {
             "conn" => ("连接与模型", "DeepSeek API 或应用内官网账号，修改即生效"),
-            "agent" => ("搜索与 Agent", "配置「解」模式联网查证引擎、专题与本机 CLI / HTTP Agent 调度"),
+            "agent" => ("联网与 Agent", "设置「解」模式默认方式、联网源与外部 Agent"),
             "trig" => ("触发与陪伴", "划词方式、全局快捷键与桌面肥鱼，修改即生效"),
             _ => ("阅读与外观", "大肥鱼专属皮肤、自由字体排印与实时效果预览")
         };

@@ -377,29 +377,29 @@ public sealed class ExplainAgentRunner
                 string q = root.TryGetProperty("query", out var qe) ? qe.GetString() ?? "" : "";
                 var hits = await _toolkit.SearchWebAsync(q, req.Settings, ct, 5).ConfigureAwait(false);
                 return hits.Count > 0
-                    ? ("", hits.ToList(), $"命中 {hits.Count} 条网页", false)
-                    : ("{\"status\":\"empty\",\"note\":\"未检索到网页结果，可换关键词或基于已有原理谨慎说明。\"}", [], "未命中网页", true);
+                    ? ("", hits.ToList(), $"{hits.Count} 条", false)
+                    : ("{\"status\":\"empty\",\"note\":\"未检索到网页结果，可换关键词或基于已有原理谨慎说明。\"}", [], "无结果", true);
             }
             if (name == "academic_search")
             {
                 string q = root.TryGetProperty("query", out var qe) ? qe.GetString() ?? "" : "";
                 var hits = await _toolkit.SearchAcademicAsync(q, ct, 4).ConfigureAwait(false);
                 return hits.Count > 0
-                    ? ("", hits.ToList(), $"找到 {hits.Count} 篇论文", false)
-                    : ("{\"status\":\"empty\",\"note\":\"未检索到相关论文，可尝试英文术语或直接原理说明。\"}", [], "未命中论文", true);
+                    ? ("", hits.ToList(), $"{hits.Count} 篇", false)
+                    : ("{\"status\":\"empty\",\"note\":\"未检索到相关论文，可尝试英文术语或直接原理说明。\"}", [], "无结果", true);
             }
             if (name == "fetch_webpage")
             {
                 string url = root.TryGetProperty("url", out var ue) ? ue.GetString() ?? "" : "";
                 var (title, excerpt) = await _toolkit.FetchWebpageAsync(url, ct, 4500).ConfigureAwait(false);
                 string json = JsonSerializer.Serialize(new { title, url, excerpt });
-                return (json, [], "已精读正文", false);
+                return (json, [], "已读", false);
             }
             if (name == "lookup_terms" && req.TermLookup is not null)
             {
                 string q = root.TryGetProperty("query", out var qe) ? qe.GetString() ?? "" : "";
                 string found = req.TermLookup(q);
-                return (JsonSerializer.Serialize(new { matches = found }), [], string.IsNullOrWhiteSpace(found) ? "术语本无记录" : "命中本地术语", false);
+                return (JsonSerializer.Serialize(new { matches = found }), [], string.IsNullOrWhiteSpace(found) ? "无记录" : "命中", false);
             }
             return ("{\"status\":\"unsupported\"}", [], "工具未启用", true);
         }
@@ -435,10 +435,10 @@ public sealed class ExplainAgentRunner
         if (argVal.Length > 34) argVal = argVal[..34] + "…";
         return name switch
         {
-            "academic_search" => ("📚", "检索学术论文", argVal),
-            "fetch_webpage" => ("📄", "精读网页正文", argVal),
-            "lookup_terms" => ("🔖", "查询本地术语本", argVal),
-            _ => ("🔍", "检索网页", argVal)
+            "academic_search" => ("📚", "搜论文", argVal),
+            "fetch_webpage" => ("📄", "读网页", argVal),
+            "lookup_terms" => ("🔖", "查术语", argVal),
+            _ => ("🔍", "搜网页", argVal)
         };
     }
 

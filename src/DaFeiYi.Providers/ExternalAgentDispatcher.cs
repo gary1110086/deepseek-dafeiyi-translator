@@ -29,11 +29,11 @@ public sealed class ExternalAgentDispatcher
         if (profile.Kind == AgentKind.BuiltIn)
         {
             yield return new AiStreamChunk(StreamKind.Trace, "", null,
-                new AgentTraceEvent("agent-builtin", "🤖", $"专题 Agent · {profile.Name}", profile.Description, "running"));
+                new AgentTraceEvent("agent-builtin", "•", profile.Name, "检索与整理中", "running"));
             await foreach (var chunk in _runner.StreamAsync(req, profile, ct).ConfigureAwait(false))
                 yield return chunk;
             yield return new AiStreamChunk(StreamKind.Trace, "", null,
-                new AgentTraceEvent("agent-builtin", "🤖", $"专题 Agent · {profile.Name}", "已完成", "done"));
+                new AgentTraceEvent("agent-builtin", "•", profile.Name, "已完成", "done"));
             yield break;
         }
 
@@ -64,7 +64,7 @@ public sealed class ExternalAgentDispatcher
             : (ep.IsLoopback ? "local-agent" : throw new ArgumentException($"Agent「{agent.Name}」未填写 API Key。"));
 
         yield return new AiStreamChunk(StreamKind.Trace, "", null,
-            new AgentTraceEvent("agent-http", "🤖", $"派发 HTTP Agent · {agent.Name}", agent.Model, "running"));
+            new AgentTraceEvent("agent-http", "•", agent.Name, agent.Model, "running"));
 
         var snap = req.Settings.Clone();
         snap.Service = "api";
@@ -96,7 +96,7 @@ public sealed class ExternalAgentDispatcher
         finally { await enumerator.DisposeAsync().ConfigureAwait(false); }
 
         yield return new AiStreamChunk(StreamKind.Trace, "", null,
-            new AgentTraceEvent("agent-http", "🤖", $"派发 HTTP Agent · {agent.Name}", $"{agent.Model} · 已完成", "done"));
+            new AgentTraceEvent("agent-http", "•", agent.Name, $"{agent.Model} · 完成", "done"));
     }
 
     private static bool IsBatchWrapper(string path)
@@ -135,7 +135,7 @@ public sealed class ExternalAgentDispatcher
             throw new ArgumentException($"安全限制：批处理脚本（{Path.GetFileName(resolvedFile)}）参数不允许包含换行符。");
 
         yield return new AiStreamChunk(StreamKind.Trace, "", null,
-            new AgentTraceEvent("agent-cli", "⚡", $"调度本机 Agent · {agent.Name}", Path.GetFileName(resolvedFile), "running"));
+            new AgentTraceEvent("agent-cli", "•", agent.Name, Path.GetFileName(resolvedFile), "running"));
 
         var psi = new ProcessStartInfo
         {
@@ -275,7 +275,7 @@ public sealed class ExternalAgentDispatcher
             throw new InvalidDataException($"本机 Agent「{agent.Name}」已运行结束，但未返回任何文本输出。");
 
         yield return new AiStreamChunk(StreamKind.Trace, "", null,
-            new AgentTraceEvent("agent-cli", "⚡", $"调度本机 Agent · {agent.Name}", "执行完成", "done"));
+            new AgentTraceEvent("agent-cli", "•", agent.Name, "完成", "done"));
     }
 
     private static string BuildCliPrompt(AiRequest req, AgentProfile agent, string targetLang)

@@ -306,4 +306,66 @@ public sealed class DesktopUiTests(WpfTestHost wpf) : IClassFixture<WpfTestHost>
             capsule.Close();
         }
     });
+
+    [Fact(DisplayName = "解释菜单遵循第一性原理精简命名、繁忙显示停止按钮且取消后清理运行轨迹")]
+    public void ExplainMenuFirstPrinciplesNamingAndCancelCleanup() => wpf.Run(() =>
+    {
+        ThemeManager.Apply(Application.Current!, "ink");
+        var s = new AppSettings
+        {
+            UiTheme = "ink",
+            ExplainStrategy = ExplainStrategy.Agent,
+            ActiveAgentId = AgentPresets.ScholarId
+        };
+        s.Normalize();
+
+        var card = WpfTestHost.Offscreen(new ReaderCardWindow());
+        try
+        {
+            card.ApplySettings(s);
+            card.SelectMode(TranslateMode.Explain);
+            card.SetSource("Dr. Tan Swee Tiam");
+
+            var pill = Assert.IsType<System.Windows.Controls.Button>(card.FindName("BtnContextPill"));
+            Assert.Equal("查论文 ▾", pill.Content?.ToString());
+
+            var menu = card.BuildExplainStrategyMenu(pill);
+            var items = menu.Items.OfType<System.Windows.Controls.MenuItem>().ToList();
+            Assert.DoesNotContain(items, m => !m.IsEnabled); // zero disabled section headers
+            foreach (var mi in items)
+            {
+                string header = mi.Header?.ToString() ?? "";
+                Assert.DoesNotContain("内置专题", header);
+                Assert.DoesNotContain("模式策略", header);
+                Assert.DoesNotContain("极速纯解释", header);
+            }
+            var activeItem = items.First(m => m.IsChecked);
+            Assert.Equal("查论文", activeItem.Header?.ToString());
+
+            // Busy -> retry button switches to 停止; StopRequested fires cleanly
+            bool stopped = false;
+            card.StopRequested += () => stopped = true;
+            card.SetBusy(true, "生成中…");
+            var retryBtn = Assert.IsType<System.Windows.Controls.Button>(card.FindName("BtnRetry"));
+            Assert.Equal("停止", retryBtn.Content?.ToString());
+            retryBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert.True(stopped);
+
+            // Running trace step stops cleanly on cancel
+            card.UpsertTraceStep(new AgentTraceEvent("s1", "📚", "搜论文", "Tan Swee Tiam", "running"), 3.1);
+            card.AddSource(new SearchSource(1, "Sample Paper", "https://arxiv.org/abs/2401.00001", "arxiv.org", "paper"));
+            card.FinishStoppedActivity("已取消", false);
+            var title = Assert.IsType<System.Windows.Controls.TextBlock>(card.FindName("ReasoningTitle"));
+            Assert.Contains("已取消", title.Text);
+            Assert.Contains("1 条来源", title.Text);
+
+            card.SetBusy(false, "已取消");
+            Assert.Equal("重试", retryBtn.Content?.ToString());
+        }
+        finally
+        {
+            card.Close();
+            ThemeManager.Apply(Application.Current!, "ocean");
+        }
+    });
 }

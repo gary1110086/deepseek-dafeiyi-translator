@@ -38,7 +38,7 @@ public static class SearchEngineKind
         Tavily => "Tavily Search API",
         Brave => "Brave Search API",
         Searxng => "SearXNG 自建实例",
-        _ => "自动零配置（网页 + arXiv + OpenAlex）"
+        _ => "自动免配置（网页 + arXiv + OpenAlex）"
     };
 }
 
@@ -158,8 +158,8 @@ public static class AgentPresets
         new AgentProfile
         {
             Id = ScholarId,
-            Name = "学术文献调研",
-            Description = "自动检索 arXiv、OpenAlex 与权威网页，梳理背景、方法对比与关键出处",
+            Name = "查论文",
+            Description = "检索 arXiv、OpenAlex 与权威网页，梳理背景、方法对比与关键出处",
             Kind = AgentKind.BuiltIn,
             Enabled = true,
             BuiltInPreset = "scholar",
@@ -169,8 +169,8 @@ public static class AgentPresets
         new AgentProfile
         {
             Id = DerivationId,
-            Name = "原理公式推导",
-            Description = "从直觉出发拆解物理/数学含义、符号定义、推导关键步骤与适用边界",
+            Name = "推公式",
+            Description = "拆解物理/数学直觉、符号假设、关键推导步骤与适用边界",
             Kind = AgentKind.BuiltIn,
             Enabled = true,
             BuiltInPreset = "derivation",
@@ -180,8 +180,8 @@ public static class AgentPresets
         new AgentProfile
         {
             Id = CodeId,
-            Name = "代码报错排障",
-            Description = "联网检索官方文档与已知 Issue，快速定位根因并给出可直接验证的修复方案",
+            Name = "排报错",
+            Description = "检索官方文档与已知 Issue，定位根因并给出可直接验证的修复步骤",
             Kind = AgentKind.BuiltIn,
             Enabled = true,
             BuiltInPreset = "code_debug",

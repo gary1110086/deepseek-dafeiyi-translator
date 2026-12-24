@@ -4,10 +4,10 @@ namespace DaFeiYi.Core;
 
 public static class AppMeta
 {
-    public const string Version = "3.1.0";
+    public const string Version = "3.1.1";
     public const string ShortVersion = "3.1";
     public const string ProductName = "大肥译";
-    public const string BuildTag = "dafeiyi-v3.1";
+    public const string BuildTag = "dafeiyi-v3.1.1";
 }
 
 public sealed record FontPreset(string Id, string Label, string ShortLabel, string FontStack, bool IsSerif);
@@ -273,6 +273,7 @@ public sealed class AppSettings
             if (raw is null) continue;
             var a = raw.Clone();
             a.Normalize();
+            MigrateLegacyBuiltInName(a);
             if (existing.TryAdd(a.Id, a)) ordered.Add(a);
         }
         int insertAt = 0;
@@ -287,6 +288,17 @@ public sealed class AppSettings
         Agents = ordered;
         if (!Agents.Any(a => a.Enabled && string.Equals(a.Id, ActiveAgentId, StringComparison.OrdinalIgnoreCase)))
             ActiveAgentId = Agents.FirstOrDefault(a => a.Enabled)?.Id ?? AgentPresets.ScholarId;
+    }
+
+    private static void MigrateLegacyBuiltInName(AgentProfile a)
+    {
+        if (a.Kind != AgentKind.BuiltIn) return;
+        if (string.Equals(a.Id, AgentPresets.ScholarId, StringComparison.OrdinalIgnoreCase) && a.Name == "学术文献调研")
+            a.Name = "查论文";
+        else if (string.Equals(a.Id, AgentPresets.DerivationId, StringComparison.OrdinalIgnoreCase) && a.Name == "原理公式推导")
+            a.Name = "推公式";
+        else if (string.Equals(a.Id, AgentPresets.CodeId, StringComparison.OrdinalIgnoreCase) && a.Name == "代码报错排障")
+            a.Name = "排报错";
     }
 
     public static string NormalizeKey(string? value, string fallback)

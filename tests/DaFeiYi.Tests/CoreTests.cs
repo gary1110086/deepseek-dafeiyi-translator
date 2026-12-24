@@ -229,11 +229,35 @@ public sealed class CoreTests
         Assert.True(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("fc00::1")));
         Assert.False(UrlSafetyPolicy.IsPrivateOrLoopback(System.Net.IPAddress.Parse("1.1.1.1")));
 
-        // Structured search-explain prompt & direction metadata
+        // Structured search-explain prompt & first-principles direction metadata
         var webSet = new AppSettings { ExplainStrategy = ExplainStrategy.Search, TargetLanguage = "zh-CN" };
         string sys = PromptEngine.BuildSearchExplainSystemPrompt(webSet, "Spin-orbit torque");
         Assert.Contains("核心结论", sys);
         Assert.Contains("[1]", sys);
-        Assert.Contains("联网解", LanguageEngine.DirectionMeta(webSet, "Spin-orbit torque", TranslateMode.Explain));
+        Assert.Equal("联网", LanguageEngine.DirectionMeta(webSet, "Spin-orbit torque", TranslateMode.Explain));
+        Assert.Equal("联网", LanguageEngine.ExplainStrategyShort(webSet));
+
+        var fastSet = new AppSettings { ExplainStrategy = ExplainStrategy.Fast };
+        Assert.Equal("直解", LanguageEngine.ExplainStrategyShort(fastSet));
+
+        var agentSet = new AppSettings { ExplainStrategy = ExplainStrategy.Agent, ActiveAgentId = AgentPresets.ScholarId };
+        agentSet.Normalize();
+        Assert.Equal("查论文", LanguageEngine.ExplainStrategyShort(agentSet));
+        Assert.Equal("查论文", LanguageEngine.DirectionMeta(agentSet, "SOT", TranslateMode.Explain));
+
+        // Legacy v3.1.0 default built-in names migrate seamlessly; user-custom names are preserved
+        var migrated = new AppSettings
+        {
+            Agents =
+            [
+                new AgentProfile { Id = AgentPresets.ScholarId, Name = "学术文献调研", Kind = AgentKind.BuiltIn },
+                new AgentProfile { Id = AgentPresets.DerivationId, Name = "原理公式推导", Kind = AgentKind.BuiltIn },
+                new AgentProfile { Id = AgentPresets.CodeId, Name = "我的专属排错", Kind = AgentKind.BuiltIn }
+            ]
+        };
+        migrated.Normalize();
+        Assert.Equal("查论文", migrated.Agents.First(a => a.Id == AgentPresets.ScholarId).Name);
+        Assert.Equal("推公式", migrated.Agents.First(a => a.Id == AgentPresets.DerivationId).Name);
+        Assert.Equal("我的专属排错", migrated.Agents.First(a => a.Id == AgentPresets.CodeId).Name);
     }
 }

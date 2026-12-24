@@ -43,7 +43,7 @@ public partial class ReaderCardWindow : Window
     public event Func<bool>? EscapePreviewRequested;
     public event Action<string>? ReplaceRequested;
     public event Action? ToggleRawSourceRequested;
-    public event Action? DismissRequested, SettingsRequested, RetryRequested, ScreenRequested, WebsiteRecoveryRequested, ClearHistoryRequested, FavoriteRequested, TermsRequested, JoinTextRequested, ReadingManagerRequested, ExitReadingRequested, AddImageFileRequested, AddImageClipboardRequested;
+    public event Action? DismissRequested, SettingsRequested, RetryRequested, StopRequested, ScreenRequested, WebsiteRecoveryRequested, ClearHistoryRequested, FavoriteRequested, TermsRequested, JoinTextRequested, ReadingManagerRequested, ExitReadingRequested, AddImageFileRequested, AddImageClipboardRequested;
 
     private AppSettings _settings = new();
     private TermMatcher _termMatcher = new([]);
@@ -220,6 +220,8 @@ public partial class ReaderCardWindow : Window
         TraceItemsPanel.Children.Clear();
         ReasoningText.Text = "";
         ReasoningText.Visibility = Visibility.Collapsed;
+        ReasoningDot.Fill = ThemeManager.Brush("Accent.Primary");
+        ReasoningTitle.Foreground = ThemeManager.Brush("Accent.Primary");
         ReasoningCard.Visibility = Visibility.Collapsed;
         ReasoningScroll.Visibility = Visibility.Visible;
         ReasoningChevron.Text = "▴";
@@ -243,6 +245,8 @@ public partial class ReaderCardWindow : Window
         else _traceSteps.Add(trace);
 
         RenderTraceSteps();
+        ReasoningDot.Fill = ThemeManager.Brush("Accent.Primary");
+        ReasoningTitle.Foreground = ThemeManager.Brush("Accent.Primary");
         ReasoningTitle.Text = $"{trace.Icon} {trace.Label} · {elapsedSec:0.0}s";
         if (ReasoningCard.Visibility != Visibility.Visible)
         {
@@ -271,9 +275,27 @@ public partial class ReaderCardWindow : Window
     public void FinishActivitySummary(string summary)
     {
         if (string.IsNullOrWhiteSpace(summary)) return;
-        ReasoningTitle.Text = summary + "（点击展开）";
+        bool hasBody = _traceSteps.Count > 0 || _reasoningText.Length > 0;
+        ReasoningDot.Fill = ThemeManager.Brush("Status.Success");
+        ReasoningTitle.Foreground = ThemeManager.Brush("Accent.Primary");
+        ReasoningTitle.Text = hasBody ? summary + "（点击展开）" : summary;
         ReasoningCard.Visibility = Visibility.Visible;
         if (!_reasoningManual) SetReasoningExpanded(false);
+    }
+
+    public void FinishStoppedActivity(string statusLabel, bool isError)
+    {
+        if (ReasoningCard.Visibility != Visibility.Visible) return;
+        for (int i = 0; i < _traceSteps.Count; i++)
+        {
+            if (_traceSteps[i].State == "running")
+                _traceSteps[i] = _traceSteps[i] with { State = isError ? "warn" : "stopped" };
+        }
+        RenderTraceSteps();
+        string srcPart = _sources.Count > 0 ? $" · {_sources.Count} 条来源" : "";
+        ReasoningDot.Fill = ThemeManager.Brush(isError ? "Status.Danger" : "Text.Muted");
+        ReasoningTitle.Foreground = ThemeManager.Brush(isError ? "Status.Danger" : "Text.Secondary");
+        ReasoningTitle.Text = $"{statusLabel}{srcPart}";
     }
 
     public void AppendReasoning(string delta, double elapsedSec)
@@ -313,12 +335,14 @@ public partial class ReaderCardWindow : Window
         foreach (var step in _traceSteps)
         {
             var row = new DockPanel { Margin = new Thickness(0, 1.5, 0, 1.5) };
-            var badgeText = step.State == "done" ? "✓" : step.State == "warn" ? "!" : "●";
-            var badgeBrush = step.State == "done"
-                ? ThemeManager.Brush("Status.Success")
-                : step.State == "warn"
-                    ? ThemeManager.Brush("Status.Danger")
-                    : new SolidColorBrush(WpfColor.FromRgb(230, 159, 45));
+            var badgeText = step.State switch { "done" => "✓", "warn" => "!", "stopped" => "○", _ => "●" };
+            var badgeBrush = step.State switch
+            {
+                "done" => ThemeManager.Brush("Status.Success"),
+                "warn" => ThemeManager.Brush("Status.Danger"),
+                "stopped" => ThemeManager.Brush("Text.Muted"),
+                _ => new SolidColorBrush(ThemeManager.IsInk ? WpfColor.FromRgb(235, 174, 62) : WpfColor.FromRgb(186, 114, 16))
+            };
 
             var dot = new TextBlock
             {
@@ -360,7 +384,7 @@ public partial class ReaderCardWindow : Window
             return;
         }
         SourcesTray.Visibility = Visibility.Visible;
-        SourcesHeaderText.Text = $"参考来源 ({_sources.Count})";
+        SourcesHeaderText.Text = $"来源 ({_sources.Count})";
 
         foreach (var src in _sources)
         {
@@ -561,10 +585,10 @@ public partial class ReaderCardWindow : Window
         if (showQuickUpgrade)
         {
             bool isFast = ExplainStrategy.Normalize(_settings.ExplainStrategy) == ExplainStrategy.Fast;
-            BtnQuickUpgrade.Content = isFast ? "🌐 联网查证" : "🤖 换 Agent ▾";
+            BtnQuickUpgrade.Content = isFast ? "联网查" : "切换 ▾";
             BtnQuickUpgrade.Background = ThemeManager.Brush("Accent.Soft");
             BtnQuickUpgrade.Foreground = ThemeManager.Brush("Accent.Primary");
-            BtnQuickUpgrade.ToolTip = isFast ? "一键联网查证当前内容 · Ctrl+Shift+S" : "切换其他专题/外部 Agent 或返回速解 · Ctrl+Shift+A";
+            BtnQuickUpgrade.ToolTip = isFast ? "一键联网查证 · Ctrl+Shift+S" : "切换其他解释方式或助手 · Ctrl+Shift+A";
         }
     }
 
@@ -607,6 +631,9 @@ public partial class ReaderCardWindow : Window
         BtnSend.IsEnabled = !busy;
         BtnCopy.IsEnabled = !busy;
         BtnSaveTerm.IsEnabled = !busy;
+        BtnRetry.Content = busy ? "停止" : "重试";
+        BtnRetry.Foreground = busy ? ThemeManager.Brush("Status.Danger") : ThemeManager.Brush("Text.Secondary");
+        BtnRetry.ToolTip = busy ? "立即停止当前检索或生成" : "重新生成 · Ctrl+R";
         MetaStatusText.Text = status;
         _visualState = busy ? "busy" : status.Contains("未完成") || status.Contains("失败") ? "error" : "idle";
         UpdateStatusDot();
@@ -772,7 +799,7 @@ public partial class ReaderCardWindow : Window
         else if (_currentMode == TranslateMode.Explain)
         {
             BtnContextPill.Content = $"{LanguageEngine.ExplainStrategyShort(_settings)} ▾";
-            BtnContextPill.ToolTip = "点击切换「速解 / 联网解 / 派发 Agent」及输出语言";
+            BtnContextPill.ToolTip = "点击切换解释方式（直解 / 联网 / 助手）与答复语言";
         }
         else
         {
@@ -962,7 +989,11 @@ public partial class ReaderCardWindow : Window
     private void OnPinClick(object sender, RoutedEventArgs e) { _pinned = !_pinned; UpdatePinVisual(); }
     private void OnExpandClick(object sender, RoutedEventArgs e) => ToggleExpanded();
     private void OnCloseClick(object sender, RoutedEventArgs e) => DismissRequested?.Invoke();
-    private void OnRetryClick(object sender, RoutedEventArgs e) => RetryRequested?.Invoke();
+    private void OnRetryClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy) StopRequested?.Invoke();
+        else RetryRequested?.Invoke();
+    }
     private void OnRecoverWebClick(object sender, RoutedEventArgs e) => WebsiteRecoveryRequested?.Invoke();
     private void OnFavoriteClick(object sender, RoutedEventArgs e) => FavoriteRequested?.Invoke();
     private void OnTermsRightClick(object sender, MouseButtonEventArgs e) { TermsRequested?.Invoke(); e.Handled = true; }
@@ -1015,15 +1046,26 @@ public partial class ReaderCardWindow : Window
 
     private void ShowExplainStrategyMenu(UIElement target, PlacementMode placement = PlacementMode.Bottom)
     {
+        var menu = BuildExplainStrategyMenu(target, placement);
+        menu.IsOpen = true;
+    }
+
+    public ContextMenu BuildExplainStrategyMenu(UIElement target, PlacementMode placement = PlacementMode.Bottom)
+    {
         string strat = ExplainStrategy.Normalize(_settings.ExplainStrategy);
         var menu = new ContextMenu { PlacementTarget = target, Placement = placement };
-        menu.Items.Add(new MenuItem { Header = "「解」模式策略", IsEnabled = false });
-        menu.Items.Add(ThemeManager.MakeMenuItem("⚡ 速解（极速纯解释）",
-            () => ExplainStrategyRequested?.Invoke(ExplainStrategy.Fast, null), true, strat == ExplainStrategy.Fast));
-        menu.Items.Add(ThemeManager.MakeMenuItem("🌐 联网解（网页 + 学术查证）",
-            () => ExplainStrategyRequested?.Invoke(ExplainStrategy.Search, null), true, strat == ExplainStrategy.Search, shortcut: "Ctrl+Shift+S"));
+
+        var fastItem = ThemeManager.MakeMenuItem("直解",
+            () => ExplainStrategyRequested?.Invoke(ExplainStrategy.Fast, null), true, strat == ExplainStrategy.Fast);
+        fastItem.ToolTip = "不联网，直接解释";
+        menu.Items.Add(fastItem);
+
+        var searchItem = ThemeManager.MakeMenuItem("联网",
+            () => ExplainStrategyRequested?.Invoke(ExplainStrategy.Search, null), true, strat == ExplainStrategy.Search);
+        searchItem.ToolTip = "网页 + 学术论文查证（Ctrl+Shift+S）";
+        menu.Items.Add(searchItem);
+
         menu.Items.Add(new Separator());
-        menu.Items.Add(new MenuItem { Header = "🤖 派发 Agent", IsEnabled = false });
 
         var enabledAgents = (_settings.Agents ?? []).Where(a => a.Enabled).ToList();
         if (enabledAgents.Count == 0) enabledAgents = AgentPresets.CreateDefaults();
@@ -1031,20 +1073,22 @@ public partial class ReaderCardWindow : Window
         {
             string id = a.Id;
             bool active = strat == ExplainStrategy.Agent && string.Equals(_settings.ActiveAgentId, id, StringComparison.OrdinalIgnoreCase);
-            menu.Items.Add(ThemeManager.MakeMenuItem($"{a.Name} · {a.KindLabel}",
-                () => ExplainStrategyRequested?.Invoke(ExplainStrategy.Agent, id), true, active));
+            var item = ThemeManager.MakeMenuItem(a.Name,
+                () => ExplainStrategyRequested?.Invoke(ExplainStrategy.Agent, id), true, active);
+            item.ToolTip = !string.IsNullOrWhiteSpace(a.Description) ? a.Description : a.KindLabel;
+            menu.Items.Add(item);
         }
 
         menu.Items.Add(new Separator());
-        var langSub = new MenuItem { Header = $"输出语言 · {LanguageEngine.TargetShort(_settings.TargetLanguage)}" };
+        var langSub = new MenuItem { Header = $"答复语言 · {LanguageEngine.TargetShort(_settings.TargetLanguage)}" };
         foreach (string code in new[] { "auto", "zh-CN", "en", "ja" })
         {
             string c = code;
             langSub.Items.Add(ThemeManager.MakeMenuItem(LanguageEngine.TargetName(c), () => TargetLanguageRequested?.Invoke(c), true, _settings.TargetLanguage == c));
         }
         menu.Items.Add(langSub);
-        menu.Items.Add(ThemeManager.MakeMenuItem("管理搜索与 Agent…", () => (AgentSettingsRequested ?? SettingsRequested)?.Invoke(), icon: "settings"));
-        menu.IsOpen = true;
+        menu.Items.Add(ThemeManager.MakeMenuItem("联网与 Agent…", () => (AgentSettingsRequested ?? SettingsRequested)?.Invoke(), icon: "settings"));
+        return menu;
     }
 
     private void OnPolishStyleRightClick(object sender, MouseButtonEventArgs e)

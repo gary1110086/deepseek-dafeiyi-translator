@@ -78,16 +78,16 @@ public static class LanguageEngine
 
     public static string ExplainStrategyShort(AppSettings s) => ExplainStrategy.Normalize(s.ExplainStrategy) switch
     {
-        ExplainStrategy.Search => "🌐 联网解",
-        ExplainStrategy.Agent => "🤖 " + s.ResolveActiveAgent().ShortName,
-        _ => "⚡ 速解"
+        ExplainStrategy.Search => "联网",
+        ExplainStrategy.Agent => s.ResolveActiveAgent().ShortName,
+        _ => "直解"
     };
 
     public static string ExplainStrategyName(string? strategy) => ExplainStrategy.Normalize(strategy) switch
     {
-        ExplainStrategy.Search => "联网解（网页 + 学术查证）",
-        ExplainStrategy.Agent => "派发 Agent（专题 / 外部）",
-        _ => "速解（极速纯解释）"
+        ExplainStrategy.Search => "联网",
+        ExplainStrategy.Agent => "Agent",
+        _ => "直解"
     };
 
     public static string DirectionMeta(AppSettings s, string? source, string mode)
@@ -97,9 +97,9 @@ public static class LanguageEngine
         if (mode == TranslateMode.Explain)
         {
             string strat = ExplainStrategy.Normalize(s.ExplainStrategy);
-            if (strat == ExplainStrategy.Search) return target == "en" ? "EN 联网解" : target == "ja" ? "JA 联网解" : "联网解";
-            if (strat == ExplainStrategy.Agent) return "Agent · " + s.ResolveActiveAgent().ShortName;
-            return target == "en" ? "EN 速解" : target == "ja" ? "JA 速解" : "速解";
+            if (strat == ExplainStrategy.Search) return target == "en" ? "EN 联网" : target == "ja" ? "JA 联网" : "联网";
+            if (strat == ExplainStrategy.Agent) return s.ResolveActiveAgent().ShortName;
+            return target == "en" ? "EN 直解" : target == "ja" ? "JA 直解" : "直解";
         }
         if (target == "en") return IsMostlyChinese(source) ? "中 → 英" : "→ 英";
         if (target == "ja") return "→ 日";

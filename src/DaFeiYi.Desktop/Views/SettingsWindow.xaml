@@ -56,7 +56,7 @@
 
                         <Button x:Name="NavRead" Content="阅读与外观" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Margin="0,0,0,4" Click="OnNavRead" />
                         <Button x:Name="NavConn" Content="连接与模型" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Margin="0,0,0,4" Click="OnNavConn" />
-                        <Button x:Name="NavAgent" Content="搜索与 Agent" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Margin="0,0,0,4" Click="OnNavAgent" />
+                        <Button x:Name="NavAgent" Content="联网与 Agent" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Margin="0,0,0,4" Click="OnNavAgent" />
                         <Button x:Name="NavTrig" Content="触发与陪伴" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="12,9" Click="OnNavTrig" />
                     </StackPanel>
 
@@ -381,30 +381,30 @@
                 <!-- Group 3: Web Search & Agent Orchestration -->
                 <ScrollViewer x:Name="PageAgent" Grid.Row="1" Margin="20,0,14,0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,4,6,14">
-                        <TextBlock Text="默认「解」模式策略（点击实时切换，阅读浮窗也可随时单次切换）" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,7" />
+                        <TextBlock Text="「解」模式默认方式（点击实时切换，阅读浮窗也可随时单次切换）" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,7" />
                         <UniformGrid Columns="3" Margin="0,0,0,14">
                             <Border x:Name="CardExpFast" Margin="0,0,5,0" Padding="10,9" CornerRadius="11" Cursor="Hand"
                                     Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5"
                                     MouseLeftButtonUp="OnExpFast">
                                 <StackPanel>
-                                    <TextBlock Text="⚡ 速解" FontSize="12.5" FontWeight="SemiBold" />
-                                    <TextBlock Text="纯模型直出 · 秒回" FontSize="10" Foreground="{DynamicResource Text.Muted}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="直解" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="不联网 · 秒回" FontSize="10" Foreground="{DynamicResource Text.Muted}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
                             <Border x:Name="CardExpSearch" Margin="2.5,0" Padding="10,9" CornerRadius="11" Cursor="Hand"
                                     Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5"
                                     MouseLeftButtonUp="OnExpSearch">
                                 <StackPanel>
-                                    <TextBlock Text="🌐 联网解" FontSize="12.5" FontWeight="SemiBold" />
-                                    <TextBlock Text="网页 + 学术论文查证" FontSize="10" Foreground="{DynamicResource Text.Muted}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="联网" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="网页 + 论文查证" FontSize="10" Foreground="{DynamicResource Text.Muted}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
                             <Border x:Name="CardExpAgent" Margin="5,0,0,0" Padding="10,9" CornerRadius="11" Cursor="Hand"
                                     Background="{DynamicResource Surface.Subtle}" BorderBrush="{DynamicResource Border.Hairline}" BorderThickness="1.5"
                                     MouseLeftButtonUp="OnExpAgent">
                                 <StackPanel>
-                                    <TextBlock Text="🤖 派发 Agent" FontSize="12.5" FontWeight="SemiBold" />
-                                    <TextBlock Text="交由专题或外部 Agent" FontSize="10" Foreground="{DynamicResource Text.Muted}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="Agent" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="交给指定助手" FontSize="10" Foreground="{DynamicResource Text.Muted}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
                         </UniformGrid>
@@ -432,7 +432,7 @@
 
                                 <StackPanel Orientation="Horizontal">
                                     <Button x:Name="BtnTestSearch" Content="测试联网搜索" Padding="12,5" Click="OnTestSearch" />
-                                    <TextBlock Text="官网账号模式开启「联网解」时将自动联动官网原生联网搜索" FontSize="10.5"
+                                    <TextBlock Text="官网账号模式开启「联网」时将自动联动官网原生联网搜索" FontSize="10.5"
                                                Foreground="{DynamicResource Text.Muted}" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </StackPanel>

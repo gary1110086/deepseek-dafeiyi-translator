@@ -70,19 +70,25 @@ public partial class SelectionCapsuleWindow : Window
     private void OnExplainRightClick(object sender, MouseButtonEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = BtnExplain, Placement = PlacementMode.Bottom };
-        menu.Items.Add(new MenuItem { Header = "选择解释方式并执行", IsEnabled = false });
-        menu.Items.Add(ThemeManager.MakeMenuItem("⚡ 速解（极速纯解释）",
-            () => ExplainWithStrategyRequested?.Invoke(ExplainStrategy.Fast, null), true, _currentExplainStrategy == ExplainStrategy.Fast));
-        menu.Items.Add(ThemeManager.MakeMenuItem("🌐 联网解（网页 + 学术查证）",
-            () => ExplainWithStrategyRequested?.Invoke(ExplainStrategy.Search, null), true, _currentExplainStrategy == ExplainStrategy.Search));
+        var fastItem = ThemeManager.MakeMenuItem("直解",
+            () => ExplainWithStrategyRequested?.Invoke(ExplainStrategy.Fast, null), true, _currentExplainStrategy == ExplainStrategy.Fast);
+        fastItem.ToolTip = "不联网，直接解释";
+        menu.Items.Add(fastItem);
+
+        var searchItem = ThemeManager.MakeMenuItem("联网",
+            () => ExplainWithStrategyRequested?.Invoke(ExplainStrategy.Search, null), true, _currentExplainStrategy == ExplainStrategy.Search);
+        searchItem.ToolTip = "网页 + 学术论文查证";
+        menu.Items.Add(searchItem);
+
         menu.Items.Add(new Separator());
-        menu.Items.Add(new MenuItem { Header = "🤖 派发 Agent", IsEnabled = false });
         foreach (var a in _agents)
         {
             string id = a.Id;
             bool on = _currentExplainStrategy == ExplainStrategy.Agent && string.Equals(_activeAgentId, id, StringComparison.OrdinalIgnoreCase);
-            menu.Items.Add(ThemeManager.MakeMenuItem($"{a.Name} · {a.KindLabel}",
-                () => ExplainWithStrategyRequested?.Invoke(ExplainStrategy.Agent, id), true, on));
+            var item = ThemeManager.MakeMenuItem(a.Name,
+                () => ExplainWithStrategyRequested?.Invoke(ExplainStrategy.Agent, id), true, on);
+            item.ToolTip = !string.IsNullOrWhiteSpace(a.Description) ? a.Description : a.KindLabel;
+            menu.Items.Add(item);
         }
         menu.IsOpen = true;
         e.Handled = true;

@@ -139,7 +139,7 @@ public sealed class AppOrchestrator : IDisposable
         {
             _settings.PolishStyle = st;
             Capsule.SetPolishStyle(st);
-            Reader.ApplySettings(_settings);
+            Reader.ApplySettings(EffectiveUiSettings());
             SaveQuietly();
             _ = RequestAsync(TranslateMode.Polish, null);
         };
@@ -156,7 +156,7 @@ public sealed class AppOrchestrator : IDisposable
         {
             _settings.ReadingFontFamily = font;
             _settings.SerifReading = FontPresets.IsSerifPreset(font);
-            Reader.ApplySettings(_settings);
+            Reader.ApplySettings(EffectiveUiSettings());
             _termBook?.UpdateSettings(_settings);
             SaveQuietly();
         };
@@ -164,7 +164,7 @@ public sealed class AppOrchestrator : IDisposable
         {
             _settings.ReadingFontSize = sz;
             _settings.ReadingLineSpacing = sp;
-            Reader.ApplySettings(_settings);
+            Reader.ApplySettings(EffectiveUiSettings());
             _termBook?.UpdateSettings(_settings);
             SaveQuietly();
         };
@@ -173,10 +173,10 @@ public sealed class AppOrchestrator : IDisposable
             _settings.PaperWatermark = enabled;
             _settings.WatermarkOpacity = opacity;
             if (!string.IsNullOrWhiteSpace(art)) _settings.BackgroundTheme = art;
-            Reader.ApplySettings(_settings);
+            Reader.ApplySettings(EffectiveUiSettings());
             SaveQuietly();
         };
-        Reader.SpeechPreferencesChanged += (v, r) => { _settings.SpeechVoice = v; _settings.SpeechRate = r; Reader.ApplySettings(_settings); SaveQuietly(); };
+        Reader.SpeechPreferencesChanged += (v, r) => { _settings.SpeechVoice = v; _settings.SpeechRate = r; Reader.ApplySettings(EffectiveUiSettings()); SaveQuietly(); };
         Reader.ServiceRequested += ChangeService;
         Reader.FollowRequested += q =>
         {
@@ -197,6 +197,7 @@ public sealed class AppOrchestrator : IDisposable
         Reader.SettingsRequested += OpenSettings;
         Reader.ScreenRequested += () => _ = StartOcrAsync();
         Reader.RetryRequested += () => _ = (_readingRetry ? ReadingAskAsync(_readingQuestion) : RequestAsync(_retrySource == _selectedText ? _retryMode : Reader.CurrentMode, _retrySource == _selectedText ? _retryQuestion : null, true));
+        Reader.StopRequested += CancelRequest;
         Reader.WebsiteRecoveryRequested += OpenWebsite;
         Reader.RecentRequested += RestoreRecent;
         Reader.ClearHistoryRequested += () => { _history.Clear(); _activeConv = null; Reader.SetRecent(_history.Recent); Reader.SetBusy(false, "历史已清空"); };
@@ -404,7 +405,7 @@ public sealed class AppOrchestrator : IDisposable
     {
         _settings.UiTheme = theme;
         if (WpfApplication.Current is not null) ThemeManager.Apply(WpfApplication.Current, theme);
-        Reader.ApplySettings(_settings);
+        Reader.ApplySettings(EffectiveUiSettings());
         _termBook?.UpdateSettings(_settings);
         SaveQuietly(); UpdateTray();
     }
@@ -412,13 +413,13 @@ public sealed class AppOrchestrator : IDisposable
     private void ChangeService(string service, string model, bool thinking)
     {
         _settings.Service = service; _settings.Model = model; _settings.Thinking = thinking;
-        Reader.ApplySettings(_settings); SaveQuietly(); UpdateTray();
+        Reader.ApplySettings(EffectiveUiSettings()); SaveQuietly(); UpdateTray();
     }
 
     private void ChangeTargetLanguage(string code)
     {
         _settings.TargetLanguage = code;
-        Reader.ApplySettings(_settings); SaveQuietly(); UpdateTray();
+        Reader.ApplySettings(EffectiveUiSettings()); SaveQuietly(); UpdateTray();
         if (Reader.IsVisible && !_readingFocused && !string.IsNullOrWhiteSpace(_selectedText) && Reader.CurrentMode != TranslateMode.Polish)
             _ = RequestAsync(Reader.CurrentMode, null);
     }
@@ -427,7 +428,7 @@ public sealed class AppOrchestrator : IDisposable
     {
         _settings.PolishStyle = style;
         Capsule.SetPolishStyle(style);
-        Reader.ApplySettings(_settings); SaveQuietly();
+        Reader.ApplySettings(EffectiveUiSettings()); SaveQuietly();
         if (Reader.IsVisible && !_readingFocused && !string.IsNullOrWhiteSpace(_selectedText))
             _ = RequestAsync(TranslateMode.Polish, null);
     }
@@ -479,10 +480,14 @@ public sealed class AppOrchestrator : IDisposable
             next.SpeechVoice = _settings.SpeechVoice; next.SpeechRate = _settings.SpeechRate;
             bool keysChanged = next.SelectionKey != _settings.SelectionKey || next.ClipboardKey != _settings.ClipboardKey || next.OcrKey != _settings.OcrKey;
             bool modeChanged = next.Mode != _settings.Mode;
+            bool explainDefaultChanged = next.ExplainStrategy != _settings.ExplainStrategy || !string.Equals(next.ActiveAgentId, _settings.ActiveAgentId, StringComparison.OrdinalIgnoreCase);
             SettingsStore.Save(next, _settingsPath);
             _settings = next;
-            _sessionExplainStrategy = ExplainStrategy.Normalize(_settings.ExplainStrategy);
-            _sessionAgentId = _settings.ActiveAgentId;
+            if (explainDefaultChanged)
+            {
+                _sessionExplainStrategy = ExplainStrategy.Normalize(_settings.ExplainStrategy);
+                _sessionAgentId = _settings.ActiveAgentId;
+            }
             if (WpfApplication.Current is not null) ThemeManager.Apply(WpfApplication.Current, _settings.UiTheme);
             ApplyUiState();
             if (modeChanged) _clipboardWatch.Reset(Win32Native.GetClipboardSequenceNumber());
@@ -909,10 +914,11 @@ public sealed class AppOrchestrator : IDisposable
                 Reader.SetRecent(_history.Recent);
                 Orb.SetStatus("success", "已完成", 4000);
             },
-            () => Reader.SetBusy(false, "已取消"),
+            () => { Reader.FinishStoppedActivity("已取消", false); Reader.SetBusy(false, "已取消"); },
             (partial, err) =>
             {
                 if (mode == TranslateMode.Followup) Reader.RestoreFollowText(question ?? "");
+                Reader.FinishStoppedActivity("未完成", true);
                 Reader.SetAnswer(header + (partial.Length > 0 ? partial + "\n\n" : "") + "请求未完成：" + err);
                 Reader.SetBusy(false, "未完成 · 可重试");
                 Reader.SetRecovery(true, snap.Service == "web");
@@ -926,9 +932,9 @@ public sealed class AppOrchestrator : IDisposable
         string strat = ExplainStrategy.Normalize(s.ExplainStrategy);
         string srcPart = sourceCount > 0 ? $" · {sourceCount} 条来源" : "";
         if (strat == ExplainStrategy.Agent)
-            return $"🤖 已由「{s.ResolveActiveAgent().Name}」完成{srcPart} · {sec:0.0}s";
+            return $"{s.ResolveActiveAgent().Name}已完成{srcPart} · {sec:0.0}s";
         if (strat == ExplainStrategy.Search)
-            return $"🌐 已联网查证{srcPart} · {sec:0.0}s";
+            return $"已联网查证{srcPart} · {sec:0.0}s";
         return "";
     }
 
@@ -988,7 +994,8 @@ public sealed class AppOrchestrator : IDisposable
                 }
                 if (chunk.Kind == StreamKind.Source && chunk.Source is not null)
                 {
-                    liveSources?.Add(chunk.Source);
+                    if (liveSources is not null && (string.IsNullOrEmpty(chunk.Source.Url) || !liveSources.Any(s => string.Equals(s.Url, chunk.Source.Url, StringComparison.OrdinalIgnoreCase))))
+                        liveSources.Add(chunk.Source);
                     Reader.AddSource(chunk.Source);
                     continue;
                 }
@@ -1301,7 +1308,7 @@ public sealed class AppOrchestrator : IDisposable
         ShowReader(); Win32Native.Place(Reader, pt);
     }
 
-    private void CancelRequest() { _generation.Cancel(); if (_reqCts is not null) { _reqCts.Cancel(); _reqCts = null; Reader.SetBusy(false, "已取消"); } Orb.SetStatus("idle", IdleCaption, 0); }
+    private void CancelRequest() { _generation.Cancel(); if (_reqCts is not null) { _reqCts.Cancel(); _reqCts = null; Reader.FinishStoppedActivity("已取消", false); Reader.SetBusy(false, "已取消"); } Orb.SetStatus("idle", IdleCaption, 0); }
     private void CancelOcr() { _ocrStarting = false; _ocrStartVer = 0; _ocrWin?.Close(); if (_ocrCts is not null) { _ocrCts.Cancel(); _ocrCts.Dispose(); _ocrCts = null; } UpdateResident(); }
 
     public void Dismiss() { ClosePreview(); _selVersion++; _pendingAt = 0; CancelOcr(); CancelRequest(); Capsule.Hide(); Reader.Hide(); _selectionPolicy.Clear(); }
