@@ -200,4 +200,262 @@ public sealed class ProviderTests
         await Assert.ThrowsAsync<ArgumentException>(() => toolkit.FetchWebpageAsync("https://internal.evil.test/secret", CancellationToken.None));
         Assert.Equal(beforeSsrf, handler.CallCount);
     }
+
+    private static async Task<string> ReadHttpRequestAsync(NetworkStream stream)
+    {
+        var buf = new byte[16384];
+        var sb = new StringBuilder();
+        stream.ReadTimeout = 3000;
+        while (true)
+        {
+            int n = await stream.ReadAsync(buf);
+            if (n <= 0) break;
+            sb.Append(Encoding.UTF8.GetString(buf, 0, n));
+            string cur = sb.ToString();
+            int sep = cur.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+            if (sep >= 0)
+            {
+                int cl = 0;
+                foreach (string line in cur[..sep].Split("\r\n"))
+                    if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                        int.TryParse(line[15..].Trim(), out cl);
+                int bodyBytes = Encoding.UTF8.GetByteCount(cur[(sep + 4)..]);
+                if (bodyBytes >= cl) break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    [Fact(DisplayName = "联网解 Function Calling 多轮工具调用流式产出轨迹、编号来源与最终解释")]
+    public async Task ExplainAgentRunnerExecutesToolCallsAndStreamsSources()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        string secondRequestBody = "";
+
+        var serverTask = Task.Run(async () =>
+        {
+            // Round 1: model requests web_search tool call via streamed SSE deltas
+            using (var c1 = await listener.AcceptTcpClientAsync())
+            using (var st1 = c1.GetStream())
+            {
+                _ = await ReadHttpRequestAsync(st1);
+                string sse1 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    + "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"web_search\",\"arguments\":\"{\\\"query\\\":\\\"\"}}]}}]}\n\n"
+                    + "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"SOT 2025\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                    + "data: [DONE]\n\n";
+                await st1.WriteAsync(Encoding.UTF8.GetBytes(sse1));
+            }
+            // Round 2: receives role=tool message and streams final answer
+            using (var c2 = await listener.AcceptTcpClientAsync())
+            using (var st2 = c2.GetStream())
+            {
+                secondRequestBody = await ReadHttpRequestAsync(st2);
+                string sse2 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    + "data: {\"choices\":[{\"delta\":{\"content\":\"> **核心结论**：SOT 利用自旋霍尔效应实现翻转 [1]。\"}}]}\n\n"
+                    + "data: [DONE]\n\n";
+                await st2.WriteAsync(Encoding.UTF8.GetBytes(sse2));
+            }
+        });
+
+        var searchStub = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"results":[{"title":"SOT 2025 Paper","url":"https://nature.com/sot-2025","content":"Latest SOT switching benchmark."}]}""", Encoding.UTF8, "application/json")
+        });
+        var toolkit = new SearchToolkit(searchStub);
+        var runner = new ExplainAgentRunner(toolkit);
+        var settings = new AppSettings
+        {
+            ApiKey = "test-key",
+            BaseUrl = $"http://127.0.0.1:{port}/v1",
+            Model = "deepseek-flash",
+            ExplainStrategy = ExplainStrategy.Search,
+            SearchEngine = SearchEngineKind.Tavily,
+            SearchApiKey = "tvly-test"
+        };
+
+        var traces = new List<AgentTraceEvent>();
+        var sources = new List<SearchSource>();
+        var answer = new StringBuilder();
+
+        await foreach (var chunk in runner.StreamAsync(new AiRequest(settings, "Spin-orbit torque", TranslateMode.Explain), null, CancellationToken.None))
+        {
+            if (chunk.Kind == StreamKind.Trace && chunk.Trace is not null) traces.Add(chunk.Trace);
+            else if (chunk.Kind == StreamKind.Source && chunk.Source is not null) sources.Add(chunk.Source);
+            else if (chunk.Kind == StreamKind.Content) answer.Append(chunk.Delta);
+        }
+
+        await serverTask;
+        Assert.Contains("\"role\":\"tool\"", secondRequestBody);
+        Assert.Contains("call_1", secondRequestBody);
+        Assert.Contains(traces, t => t.State == "done");
+        var src = Assert.Single(sources);
+        Assert.Equal(1, src.Index);
+        Assert.Equal("https://nature.com/sot-2025", src.Url);
+        Assert.Contains("核心结论", answer.ToString());
+    }
+
+    [Fact(DisplayName = "不支持 tools 的端点自动降级为 RAG 检索，且搜索全败时优雅回退模型直答")]
+    public async Task ExplainAgentRunnerDegradesGracefullyWhenToolsUnsupportedOrSearchFails()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        string ragBody = "";
+
+        var serverTask = Task.Run(async () =>
+        {
+            // Attempt 1: endpoint rejects tools with HTTP 400
+            using (var c1 = await listener.AcceptTcpClientAsync())
+            using (var st1 = c1.GetStream())
+            {
+                _ = await ReadHttpRequestAsync(st1);
+                await st1.WriteAsync(Encoding.UTF8.GetBytes("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"tools unsupported\"}"));
+            }
+            // Attempt 2: RAG-injected fallback succeeds without tools field
+            using (var c2 = await listener.AcceptTcpClientAsync())
+            using (var st2 = c2.GetStream())
+            {
+                ragBody = await ReadHttpRequestAsync(st2);
+                string sse = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    + "data: {\"choices\":[{\"delta\":{\"content\":\"降级回答成功 [1]\"}}]}\n\n"
+                    + "data: [DONE]\n\n";
+                await st2.WriteAsync(Encoding.UTF8.GetBytes(sse));
+            }
+        });
+
+        var searchStub = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"results":[{"title":"Fallback Doc","url":"https://docs.example.org/fb","content":"Grounded info."}]}""", Encoding.UTF8, "application/json")
+        });
+        var runner = new ExplainAgentRunner(new SearchToolkit(searchStub));
+        var settings = new AppSettings
+        {
+            ApiKey = "test-key",
+            BaseUrl = $"http://127.0.0.1:{port}/v1",
+            Model = "custom-no-tools",
+            ExplainStrategy = ExplainStrategy.Search,
+            SearchEngine = SearchEngineKind.Tavily,
+            SearchApiKey = "tvly-test",
+            SearchIncludeAcademic = false
+        };
+
+        var sources = new List<SearchSource>();
+        var answer = new StringBuilder();
+        await foreach (var chunk in runner.StreamAsync(new AiRequest(settings, "test concept", TranslateMode.Explain), null, CancellationToken.None))
+        {
+            if (chunk.Kind == StreamKind.Source && chunk.Source is not null) sources.Add(chunk.Source);
+            else if (chunk.Kind == StreamKind.Content) answer.Append(chunk.Delta);
+        }
+        await serverTask;
+        Assert.DoesNotContain("\"tools\":", ragBody);
+        Assert.Single(sources);
+        Assert.Contains("降级回答成功", answer.ToString());
+
+        // Scenario B: all search engines fail during RAG fallback -> emits warn trace and degrades cleanly
+        using var listener2 = new TcpListener(IPAddress.Loopback, 0);
+        listener2.Start();
+        int port2 = ((IPEndPoint)listener2.LocalEndpoint).Port;
+        var srv2 = Task.Run(async () =>
+        {
+            using (var c1 = await listener2.AcceptTcpClientAsync())
+            using (var st1 = c1.GetStream())
+            {
+                _ = await ReadHttpRequestAsync(st1);
+                await st1.WriteAsync(Encoding.UTF8.GetBytes("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n{}"));
+            }
+            using (var c2 = await listener2.AcceptTcpClientAsync())
+            using (var st2 = c2.GetStream())
+            {
+                _ = await ReadHttpRequestAsync(st2);
+                await st2.WriteAsync(Encoding.UTF8.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"离线原理兜底\"}}]}\n\ndata: [DONE]\n\n"));
+            }
+        });
+        var failingSearch = new StubHttpHandler(_ => throw new HttpRequestException("offline"));
+        var runner2 = new ExplainAgentRunner(new SearchToolkit(failingSearch));
+        var s2 = settings.Clone();
+        s2.BaseUrl = $"http://127.0.0.1:{port2}/v1";
+        var warnTraces = new List<AgentTraceEvent>();
+        var ans2 = new StringBuilder();
+        await foreach (var ch in runner2.StreamAsync(new AiRequest(s2, "offline topic", TranslateMode.Explain), null, CancellationToken.None))
+        {
+            if (ch.Kind == StreamKind.Trace && ch.Trace is not null) warnTraces.Add(ch.Trace);
+            else if (ch.Kind == StreamKind.Content) ans2.Append(ch.Delta);
+        }
+        await srv2;
+        Assert.Contains(warnTraces, t => t.State == "warn");
+        Assert.Contains("离线原理兜底", ans2.ToString());
+    }
+
+    [Fact(DisplayName = "外部 Agent 调度支持安全本机 CLI 执行、HTTP 端点流式回显与 PATH 自动探测")]
+    public async Task ExternalAgentDispatcherRunsCliSafelyAndStreamsHttpAgent()
+    {
+        // 1. Safe CLI execution via PowerShell reading UTF-8 stdin (verifying metacharacters are NOT executed as shell commands)
+        string marker = "SAFE & echo INJECTED | $(whoami)";
+        var cliAgent = new AgentProfile
+        {
+            Id = "test-cli",
+            Name = "Echo CLI",
+            Kind = AgentKind.Cli,
+            Command = "powershell.exe",
+            Arguments = "-NoProfile -Command \"[Console]::InputEncoding=[Text.Encoding]::UTF8; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $t=[Console]::In.ReadToEnd(); Write-Output ('ECHO:' + $t.Trim())\"",
+            UseStdin = true,
+            TimeoutSeconds = 20
+        };
+        var dispatcher = new ExternalAgentDispatcher();
+        var cliOut = new StringBuilder();
+        await foreach (var c in dispatcher.StreamAsync(new AiRequest(new AppSettings(), marker, TranslateMode.Explain), cliAgent, CancellationToken.None))
+            if (c.Kind == StreamKind.Content) cliOut.Append(c.Delta);
+        Assert.Contains("ECHO:", cliOut.ToString());
+        Assert.Contains(marker, cliOut.ToString());
+
+        // 2. Non-zero CLI exit raises readable error
+        var badCli = new AgentProfile { Id = "bad-cli", Name = "Bad CLI", Kind = AgentKind.Cli, Command = "powershell.exe", Arguments = "-NoProfile -Command \"[Console]::Error.WriteLine('cli boom'); exit 2\"", UseStdin = false, TimeoutSeconds = 15 };
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (var _ in dispatcher.StreamAsync(new AiRequest(new AppSettings(), "hi", TranslateMode.Explain), badCli, CancellationToken.None)) { }
+        });
+        Assert.Contains("cli boom", ex.Message);
+
+        // 3. HTTP external agent streams OpenAI-compatible response with its own Bearer key
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        string httpReq = "";
+        var srv = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            using var st = client.GetStream();
+            httpReq = await ReadHttpRequestAsync(st);
+            string sse = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                + "data: {\"choices\":[{\"delta\":{\"content\":\"HTTP Agent OK\"}}]}\n\n"
+                + "data: [DONE]\n\n";
+            await st.WriteAsync(Encoding.UTF8.GetBytes(sse));
+        });
+        var httpAgent = new AgentProfile
+        {
+            Id = "http-1",
+            Name = "Custom HTTP",
+            Kind = AgentKind.Http,
+            Endpoint = $"http://127.0.0.1:{port}/v1",
+            Model = "agent-model",
+            ApiKey = "sk-ext-777",
+            SystemPrompt = "Be concise."
+        };
+        var httpOut = new StringBuilder();
+        await foreach (var c in dispatcher.StreamAsync(new AiRequest(new AppSettings(), "explain", TranslateMode.Explain), httpAgent, CancellationToken.None))
+            if (c.Kind == StreamKind.Content) httpOut.Append(c.Delta);
+        await srv;
+        Assert.Contains("Bearer sk-ext-777", httpReq);
+        Assert.Equal("HTTP Agent OK", httpOut.ToString());
+
+        // 4. PATH auto-detection finds installed CLIs in isolated directory without touching real user paths
+        using var scope = new TempScope();
+        File.WriteAllText(scope.File("codex.cmd"), "@echo off");
+        File.WriteAllText(scope.File("claude.exe"), "stub");
+        var detected = ExternalAgentDispatcher.DetectInstalledCliAgents(scope.Dir);
+        Assert.Contains(detected, a => a.Command.Equals("codex", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(detected, a => a.Command.Equals("claude", StringComparison.OrdinalIgnoreCase));
+    }
 }
